@@ -44,9 +44,9 @@ impl<'de> Deserialize<'de> for Multihash {
                             if codec.is_some() {
                                 return Err(Error::duplicate_field("codec"));
                             }
-                            let s: &str = map.next_value()?;
+                            let s: String = map.next_value()?;
                             codec = Some(
-                                Codec::try_from(s)
+                                Codec::try_from(s.as_str())
                                     .map_err(|_| Error::custom("invalid multihash codec"))?,
                             );
                         }
