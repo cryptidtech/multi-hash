@@ -136,4 +136,20 @@ mod tests {
             ],
         );
     }
+
+    /// The `codec` field is read with `MapAccess::next_value::<&str>()`,
+    /// which only succeeds when the deserializer can lend a borrowed `&str`
+    /// straight from its input. `serde_json` can do that for an unescaped
+    /// JSON string, but falls back to allocating an owned `String` (and
+    /// calling `Visitor::visit_str` instead of `visit_borrowed_str`) as soon
+    /// as the string contains an escape sequence -- the same thing formats
+    /// like `toml` do for every string, since they can't borrow from their
+    /// input at all. This reproduces that failure without pulling in a new
+    /// dev-dependency.
+    #[test]
+    fn test_serde_json_escaped_codec_forces_owned_str() {
+        let json = "{\"codec\":\"\\u0069dentity\",\"hash\":\"f00\"}";
+        let mh: Multihash = serde_json::from_str(json).unwrap();
+        assert_eq!(mh, Multihash::null());
+    }
 }

@@ -7,6 +7,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- The human-readable `Multihash` deserializer read the `codec` field as a borrowed `&str`, which fails against deserializers that can't lend a borrowed string from their input (e.g. `toml`, or `serde_json` once a string contains an escape sequence). It now reads an owned `String` instead.
+
 ### CI
 
 - Added a macOS build job covering aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
