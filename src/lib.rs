@@ -16,6 +16,8 @@
 //!   extendable-output functions BLAKE3, SHAKE128, and SHAKE256
 //! - Type-safe hash digest and algorithm wrappers
 //! - Encoding/decoding with multibase support
+//! - Two wire forms: the multiformats bytes of a multihash, and the sealed
+//!   VBARE message of its schema (optional)
 //! - Serde serialization (optional)
 //! - Builder pattern for hash creation
 //!
@@ -98,7 +100,7 @@
 //! ### Encoding and Decoding
 //!
 //! ```rust
-//! # #[cfg(feature = "sha2")] {
+//! # #[cfg(all(feature = "sha2", feature = "multiformats"))] {
 //! use multi_hash::{Builder, Multihash};
 //! use multi_codec::Codec;
 //!
@@ -118,7 +120,7 @@
 //! ### Base Encoding
 //!
 //! ```rust
-//! # #[cfg(feature = "sha2")] {
+//! # #[cfg(all(feature = "sha2", feature = "multiformats"))] {
 //! use multi_hash::Builder;
 //! use multi_codec::Codec;
 //! use multi_base::Base;
@@ -250,20 +252,36 @@
 //! Each hash family is its own feature, all enabled by default: `blake2`,
 //! `blake3`, `md5`, `ripemd`, `sha1`, `sha2`, `sha3`, and `shake`. A family
 //! feature is only needed to compute a digest. With `default-features =
-//! false` the crate provides the [`Multihash`] type, its encoding, and
-//! [`Builder::with_hash`] for digests computed elsewhere; streaming into a
-//! codec whose family is disabled fails with `Error::UnsupportedHash`.
+//! false` the crate provides the [`Multihash`] type, and [`Builder::with_hash`]
+//! for digests computed elsewhere; streaming into a codec whose family is
+//! disabled fails with `Error::UnsupportedHash`.
 //!
-//! - **`serde`** (default): Enables serde serialization support
+//! - **`multiformats`** (default): The multiformats wire form of a
+//!   multihash: the varint of the codec, then the length-prefixed varbytes
+//!   of the digest. It carries the `multi-trait` impls of `Multihash` (the
+//!   byte conversions and `Multihash::try_decode_from`), and with `serde`
+//!   the multiformats bytes of the binary serde form.
+//! - **`vbare`**: The sealed VBARE wire form: the schema version as a
+//!   little-endian `u16`, then the BARE `uint` codec and the `data` digest.
+//!   `Multihash::seal` and `Multihash::open` carry it through
+//!   `multi_util::serde::vbare::VbareValue`, and with `serde` the sealed
+//!   bytes of the binary serde form. The schemas live in the crate's
+//!   `schemas/vbare` directory.
+//! - **`serde`** (default): The serde traits of `Multihash`. Human-readable
+//!   formats carry the struct of the codec name and the multibase digest,
+//!   and binary formats carry the bytes of the one wire form that the build
+//!   enables. A build with `serde` and neither or both of `multiformats`
+//!   and `vbare` does not compile.
 //! - **`fips`**: Exports the `FIPS_CODECS` and `SAFE_FIPS_CODECS`
 //!   constants. They list the hash algorithms on the NIST FIPS approved
 //!   lists. `SAFE_FIPS_CODECS` omits SHA-1 and the 224-bit algorithms that
 //!   SP 800-131A restricts.
 //!
-//! To select hash families, disable the defaults and list them:
+//! To select hash families and one wire form, disable the defaults and list
+//! them:
 //! ```toml
 //! [dependencies]
-//! multi-hash = { version = "3.0", default-features = false, features = ["sha2", "sha3"] }
+//! multi-hash = { version = "5.0", default-features = false, features = ["sha2", "sha3"] }
 //! ```
 
 #![warn(missing_docs)]
@@ -292,8 +310,7 @@ pub use mh::{FIPS_CODECS, SAFE_FIPS_CODECS};
 pub mod types;
 pub use types::{AlgorithmId, HashDigest};
 
-/// Serde serialization for Multihash
-#[cfg(feature = "serde")]
+/// The wire forms and the serde traits of `Multihash`
 pub mod serde;
 
 /// Commonly used items
@@ -315,4 +332,13 @@ pub mod prelude {
     pub use multi_base::Base;
     pub use multi_codec::Codec;
     pub use multi_util::{BaseEncoded, CodecInfo};
+
+    /// the sealed VBARE wire form, with the `vbare` feature
+    #[cfg(feature = "vbare")]
+    pub use super::serde::vbare::{
+        MultihashVersioned, SCHEMA_VERSION, Versioned, WireError, multihash_v1,
+    };
+    /// the sealed-form value trait, with the `vbare` feature
+    #[cfg(feature = "vbare")]
+    pub use multi_util::serde::vbare::VbareValue;
 }

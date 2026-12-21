@@ -22,7 +22,9 @@
 
 use multi_base::Base;
 use multi_codec::Codec;
-use multi_hash::{Builder, EncodedMultihash, Error, MAX_HASH_LENGTH, Multihash};
+#[cfg(feature = "multiformats")]
+use multi_hash::EncodedMultihash;
+use multi_hash::{Builder, Error, MAX_HASH_LENGTH, Multihash};
 use multi_util::{CodecInfo, EncodingInfo};
 
 /// SHAKE128 of the empty message, first 128 bytes of the 512-byte
@@ -252,6 +254,7 @@ fn test_digest_prefix_consistency() {
 /// the raw encodings differ and the encoded digest-length field differs,
 /// even though the short digest prefixes the long one
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_distinct_lengths_distinct_encodings() {
     let message: &[u8] = b"the digest length is part of the identity of a multihash";
 
@@ -284,6 +287,7 @@ fn test_distinct_lengths_distinct_encodings() {
 
 /// a built XOF multihash roundtrips through its binary encoding
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_binary_roundtrip() {
     for &codec in &[Codec::Blake3, Codec::Shake128, Codec::Shake256] {
         for &output_len in &[32usize, 64, 128] {
@@ -319,12 +323,15 @@ fn test_multibase_roundtrip() {
                 .try_build_encoded()
                 .unwrap();
 
-            let s = encoded.to_string();
-            assert_eq!(
-                encoded,
-                EncodedMultihash::try_from(s.as_str()).unwrap(),
-                "{codec:?} in {base:?}"
-            );
+            #[cfg(feature = "multiformats")]
+            {
+                let s = encoded.to_string();
+                assert_eq!(
+                    encoded,
+                    EncodedMultihash::try_from(s.as_str()).unwrap(),
+                    "{codec:?} in {base:?}"
+                );
+            }
             assert_eq!(encoded.encoding(), base, "{codec:?} in {base:?}");
         }
     }
@@ -485,6 +492,7 @@ fn test_with_hash_precedes_streamed_data_and_output_len() {
 /// still decodes, in binary and through a multibase string: decode stays
 /// format-validity only
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_truncated_sha2_256_multihash_decodes() {
     // sha2-256 (codec 0x12) with a declared digest length of 16 bytes
     let mut bytes = vec![0x12u8, 0x10];

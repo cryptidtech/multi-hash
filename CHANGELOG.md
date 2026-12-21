@@ -7,8 +7,31 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-21
+
+### Added
+
+- The sealed VBARE wire form. The `vbare` feature gives the `Multihash::seal` and `Multihash::open` methods of the `multi-util` `VbareValue` trait, the `MultihashVersioned` envelope of the `multihash/v1.bare` schema, the `SCHEMA_VERSION` constant, the error type `serde::vbare::WireError` (`#[non_exhaustive]`, with `Decode` and `Encode` kinds), and the `serde::vbare::multihash_v1` module of the compiled schema. `seal` writes the schema version as a little-endian `u16` and then the BARE body: the `uint` varint of the hashing codec, and the `data` digest bytes. `open` rejects a truncated input, an unknown version, a non-shortest varint, a varint above 64 bits, trailing bytes behind the body, and a well-formed body whose codec code the codec table does not know. Sealed pins: the sha2-256 multihash of `multihash` seals as `01 00 12 20 9c bc 07 c3 ... 3e 2c be 47`, which is its multiformats byte string behind the two-byte header, and the null multihash seals as `01 00 00 00`.
+- The `schemas/vbare/multihash/v1.bare` schema document and the `build.rs` that compiles the `schemas/vbare` directory into the `serde::vbare::generated` module at build time.
+- With `serde` and `vbare`, binary formats carry the sealed bytes of a multihash, and human-readable formats keep the struct of the codec name and the multibase digest. One serialized value is exactly one sealed message, so an input with trailing bytes behind the body rejects.
+- The `std` feature. The default build carries it as before in effect, and `vbare` turns it on, because the `vbare` runtime needs `std`.
+- Five integration test targets, `serde_multiformats_binary`, `serde_multiformats_readable`, `serde_vbare`, `vbare_tests`, and `cross_form_tests`, which carry the pins and the edge cases of the two wire forms. The compact binary pins and the readable tokens of the old inline `src/serde` test module carry verbatim, so the default binary and readable serde bytes match the 4.x ones. The cross-form tests run in a build with `multiformats` and `vbare` and without `serde`: the sealed bytes of a multihash are exactly its multiformats bytes behind the two-byte header, and each form keeps one framing.
+
+### Changed
+
+- BREAKING. The crate requires exactly one wire form behind `serde` again, this time at the multi-hash layer. The `serde` feature no longer implies one form by itself: `serde` with neither or both of `multiformats` and `vbare` is a compile error. A default build carries `std`, `serde`, and `multiformats`, so the default binary serde bytes keep the 4.x varint form of the multiformats layer. To use serde over the sealed VBARE form, disable the defaults and carry one hash family at least:
+
+  ```toml
+  multi-hash = { version = "5.0", default-features = false, features = ["std", "serde", "vbare", "sha2"] }
+  ```
+
+- BREAKING. The `multiformats` trait conversions of `Multihash` (`Vec<u8>` from, `TryFrom<&[u8]>`, and `TryDecodeFrom`) no longer stay unconditional: they live in the `multiformats` feature. A build with `default-features = false` and no wire form carries no byte conversions, because the two forms have different bytes. A build with the `multiformats` feature keeps them, as 4.x did. In a `vbare`-only build, `Multihash::seal` and `Multihash::open` carry the byte conversions of that form.
+- The human-readable serde form of a null or other `Multihash` takes an owned codec name string, so `toml` and other string-map formats decode a `Multihash` without a borrow violation. No public signature changes; the `Deserialize` impl accepts both.
+- A binary `Deserialize` of a `Multihash` now rejects an input that carries trailing bytes behind the digest, because one serialized value is one multihash. The public `TryFrom<&[u8]>` and `TryDecodeFrom` conversions keep their tolerant stream-decode semantics, and `TryDecodeFrom` returns the remaining bytes.
+
 ### CI
 
+- The crate no longer builds with `--all-features`, which now carries both wire forms. The MSRV check, lint, build, and test steps run once per valid feature set: the multiformats build (the default), the vbare build, and both forms without serde.
 - Added a macOS build job covering aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
 
 ## [3.0.0] - 2026-10-13
