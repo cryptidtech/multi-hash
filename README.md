@@ -408,8 +408,8 @@ cargo test --test integration_tests
 cargo test --test proptest_tests
 cargo test --test security_tests
 cargo test --test xof_tests
-cargo test --test serde_vbare --features vbare
-cargo test --test cross_form_tests --features vbare
+cargo test --test serde_vbare --no-default-features --features std,serde,vbare,blake2,blake3,md5,ripemd,sha1,sha2,sha3,shake,deprecated,legacy_chacha20_fallback,wasm
+cargo test --test cross_form_tests --no-default-features --features std,multiformats,vbare,blake2,blake3,md5,ripemd,sha1,sha2,sha3,shake,deprecated,legacy_chacha20_fallback,wasm
 
 # Run the FIPS tests, which need the `fips` feature
 cargo test --test fips_tests --features fips
@@ -444,11 +444,15 @@ Each hash family is its own feature, and all of them are on by default:
 
 A family feature is only needed to compute a digest. With `default-features = false` and no family enabled, the crate still provides the `Multihash` type, `Builder::with_hash` for digests computed elsewhere, and the codec lists and output-length checks. Streaming data with `Builder::update` into a codec whose family is off makes `try_build` return `Error::UnsupportedHash`.
 
-- `serde` (default). Enables serde serialization and deserialization. Human-readable formats give the codec name and the multibase digest, the same in every build. Binary formats give the bytes of the one wire form that the build enables. The traits need exactly one wire form, so a build with `serde` and neither or both of `multiformats` and `vbare` does not compile.
-- `multiformats` (default). The multiformats wire form in `serde::multiformats`: the varint of the codec and the length-prefixed varbytes of the digest. It carries the byte conversions of `Multihash` (`Vec<u8>` from, `TryFrom<&[u8]>`, and `TryDecodeFrom`), and with `serde` the binary serde bytes are these.
-- `vbare` (off by default). The sealed VBARE wire form in `serde::vbare`: `Multihash::seal` and `Multihash::open` through the `VbareValue` trait, the `MultihashVersioned` envelope of the `multihash/v1.bare` schema, the `SCHEMA_VERSION` constant, and `WireError`. It turns on `std`. The schemas live in the crate's `schemas/vbare` directory. With `serde`, the binary serde bytes are the sealed message.
-- `std` (default). The `std` features of the `multi-*` dependencies, and `thiserror`/`serde` `std`. The `vbare` feature turns it on.
-- `fips` (additive, off by default). Exports `FIPS_CODECS` (13 codecs) and `SAFE_FIPS_CODECS` (8 codecs). They list the NIST FIPS approved hash algorithms. `SAFE_FIPS_CODECS` omits SHA-1 and the 224-bit algorithms that SP 800-131A restricts. `Blake2`, `Blake3`, `Md5`, and the RIPEMD codecs are not FIPS approved. SHA-1 is verification-only under NIST SP 800-131A Rev. 2. The SP 800-131A Rev. 3 draft deprecates SHA-1 and the 224-bit hashes through 2030 and disallows them after 2030.
+The wire-form and gate features:
+
+| Feature | Default | Effect |
+|---|---|---|
+| `std` | on | The `std` features of the `multi-*` dependencies, and `thiserror`/`serde` `std`. The `vbare` feature turns it on. |
+| `multiformats` | on | The multiformats wire form in `serde::multiformats`: the varint of the codec and the length-prefixed varbytes of the digest. It carries the byte conversions of `Multihash` (`Vec<u8>` from, `TryFrom<&[u8]>`, and `TryDecodeFrom`), and with `serde` the binary serde bytes are these. |
+| `serde` | on | The serde traits. Human-readable formats give the codec name and the multibase digest, the same in every build. Binary formats give the bytes of the one wire form that the build enables. The traits need exactly one wire form, so a build with `serde` and neither or both of `multiformats` and `vbare` does not compile. |
+| `vbare` | off | The sealed VBARE wire form in `serde::vbare`: `Multihash::seal` and `Multihash::open` through the `VbareValue` trait, the `MultihashVersioned` envelope of the `multihash/v1.bare` schema, the `SCHEMA_VERSION` constant, and `WireError`. It turns on `std`. The schemas live in the crate's `schemas/vbare` directory. With `serde`, the binary serde bytes are the sealed message. |
+| `fips` | off |  Exports `FIPS_CODECS` (13 codecs) and `SAFE_FIPS_CODECS` (8 codecs). They list the NIST FIPS approved hash algorithms. `SAFE_FIPS_CODECS` omits SHA-1 and the 224-bit algorithms that SP 800-131A restricts. `Blake2`, `Blake3`, `Md5`, and the RIPEMD codecs are not FIPS approved. SHA-1 is verification-only under NIST SP 800-131A Rev. 2. The SP 800-131A Rev. 3 draft deprecates SHA-1 and the 224-bit hashes through 2030 and disallows them after 2030.
 
 The `fips` feature composes with the default `serde` feature:
 
