@@ -98,7 +98,7 @@ vbare = { version = "0.2", optional = true }
 ciborium = "0.2"
 criterion = { version = "0.8", features = ["html_reports"] }
 hex = "0.4"
-multi-trait = "1.1"
+multi-trait = { version = "1.1", default-features = false }
 postcard = { version = "1", features = ["use-std"] }
 proptest = "1.11"
 serde_bare = "0.5"
