@@ -13,11 +13,13 @@ Rust implementation of the [Multihash](https://github.com/multiformats/multihash
 
 Multihash is a self-describing format. It pairs a hash algorithm identifier (a multicodec tag) with the raw digest bytes. This lets systems switch hash algorithms without a break in compatibility. The crate gives 25 supported hash algorithms, type-safe wrappers, serde integration, and multibase encoding via the `multi-util` crate stack. The codec set includes three extendable-output functions (XOF): `Blake3`, `Shake128`, and `Shake256`. You choose the digest length of an XOF with the builder, from 1 to `MAX_HASH_LENGTH` bytes (16 MiB).
 
+The `serde` module carries the two wire forms of a multihash: `serde::multiformats` (the multiformats bytes, the varint of the codec and the length-prefixed varbytes of the digest) and `serde::vbare` (the sealed, versioned VBARE message). The serde traits need exactly one wire form, so a build with `serde` and neither or both of `multiformats` and `vbare` does not compile.
+
 ## Table of Contents
 
 - [Features](#features)
 - [Install](#install)
-- [Upgrading from 2.x](#upgrading-from-2x)
+- [Upgrading from 4.x](#upgrading-from-4x)
 - [Supported Algorithms](#supported-algorithms)
 - [Usage](#usage)
   - [Computing a Hash](#computing-a-hash)
@@ -41,10 +43,11 @@ Multihash is a self-describing format. It pairs a hash algorithm identifier (a m
 - 25 hash algorithms. SHA1, SHA2 family, SHA3 family, Blake2, Blake3, MD5, RIPEMD, each family behind its own [feature](#feature-flags). `Blake3`, `Shake128`, and `Shake256` are extendable-output functions (XOF) with a caller-chosen digest length.
 - Builder pattern. A fluent API to create multihashes from raw data or existing digests.
 - Multibase encoding. The `EncodedMultihash` smart pointer gives a base-encoded string representation via `BaseEncoded` from `multi-util`.
-- Serde support. JSON gives the codec name string. Binary gives the varint bytes. The `serde` feature gates it.
-- Binary round-trip. `From<&Multihash>` and `From<Multihash>` for `Vec<u8>`, and `TryFrom<&[u8]>`, for the raw wire format. Encoding by reference does not clone the multihash.
+- Two wire forms. The multiformats bytes of a multihash behind the `multiformats` feature, and the sealed VBARE message behind the `vbare` feature. With serde, binary formats carry the bytes of the one wire form that the build enables.
+- Serde support. JSON gives the codec name string. Binary gives the wire bytes of the build. The `serde` feature gates it.
+- Binary round-trip. With `multiformats`, `From<&Multihash>` and `From<Multihash>` for `Vec<u8>`, and `TryFrom<&[u8]>` and `TryDecodeFrom`, for the raw wire format. Encoding by reference does not clone the multihash. With `vbare`, `Multihash::seal` and `Multihash::open` carry the sealed bytes.
 - Type-safe newtypes. `HashDigest` and `AlgorithmId` wrappers.
-- Zero unsafe code. `#![deny(unsafe_code)]` is set at the crate root.
+- Zero hand-written unsafe code. `#![deny(unsafe_code)]` is set at the crate root. The only exception is the generated code of the `vbare` schemas, which carries the one `unsafe impl` of the `vbare` runtime's `Wire` trait, behind the `vbare` feature.
 - Thread-safe. All types are `Send + Sync`.
 
 ## Install
@@ -53,25 +56,37 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-multi-hash = "3.0"
+multi-hash = "5.0"
 ```
 
 To pick only the hash families you need, turn off the defaults and list them (see [Feature Flags](#feature-flags)):
 
 ```toml
 [dependencies]
-multi-hash = { version = "3.0", default-features = false, features = ["sha2", "sha3"] }
+multi-hash = { version = "5.0", default-features = false, features = ["sha2", "sha3"] }
+```
+
+To use serde over the sealed VBARE form, turn off the defaults and carry the `vbare` form with the hash families you hash with:
+
+```toml
+[dependencies]
+multi-hash = { version = "5.0", default-features = false, features = ["std", "serde", "vbare", "sha2"] }
 ```
 
 MSRV: Rust 1.99 (Edition 2024).
 
-## Upgrading from 2.x
+## Upgrading from 4.x
 
-3.0 puts each hash family behind its own feature. The default build has every family on, so `multi-hash = "3.0"` behaves as 2.x did.
+5.0 carries the split of the serde wire forms into the `multiformats` and `vbare` features, as multi-util 3.0 and multi-codec 4.1 already did. The default build keeps `multiformats`, so the default serde bytes stay the 4.x ones.
 
-- If you used `default-features = false` only to drop serde, add back the families you hash with, e.g. `features = ["sha2", "blake3"]`. Without them, `try_build` returns `Error::UnsupportedHash` for a streamed codec, where 2.x returned the digest.
-- `Builder::with_hash` and decoding work for every codec in any build, so a crate that only wraps or parses digests can drop all hash crates.
-- Encode by reference with `Vec::<u8>::from(&mh)` to avoid cloning. The owned `From<Multihash>` still works.
+- The two trait conversions of `Multihash`, `From<Multihash> for Vec<u8>` and `TryFrom<&[u8]>` with `TryDecodeFrom`, moved behind the `multiformats` feature. A build with `default-features = false` and no wire form carries none, because the two forms have different bytes. A `vbare` build gives `Multihash::seal` and `Multihash::open` instead.
+- To use serde over the sealed VBARE form, turn off the defaults and carry `vbare` with the hash families you hash with:
+
+  ```toml
+  multi-hash = { version = "5.0", default-features = false, features = ["std", "serde", "vbare", "sha2"] }
+  ```
+
+- A binary serde decode now rejects an input that carries trailing bytes behind the digest. The `TryDecodeFrom` conversions keep their tolerant stream-decode semantics and return the remaining bytes.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
@@ -194,7 +209,7 @@ You can also wrap an existing XOF digest. `with_hash()` accepts any digest lengt
 
 ### Encoding and Decoding
 
-Multihashes encode as `codec || length || hash` (varint-prefixed):
+Multihashes encode as `codec || length || hash` (varint-prefixed). The conversions carry the multiformats bytes, and they come with the `multiformats` feature:
 
 ```rust
 use multi_hash::{Builder, Multihash};
@@ -211,6 +226,8 @@ let bytes: Vec<u8> = (&mh1).into();
 let mh2 = Multihash::try_from(bytes.as_ref()).unwrap();
 assert_eq!(mh1, mh2);
 ```
+
+With the `vbare` feature, `Multihash::seal` and `Multihash::open` give the sealed bytes of the same multihash: the schema version as a little-endian `u16`, then the BARE body. The sealed bytes of a multihash are its multiformats bytes behind the two-byte header.
 
 ### Base Encoding
 
@@ -260,7 +277,7 @@ let encoded_mh2: EncodedMultihash = EncodedMultihash::new(Base::Base32Upper, mh)
 
 ### Serde Integration
 
-With the `serde` feature on by default, `Multihash` implements `Serialize` and `Deserialize`. Human-readable formats give the codec name and the hex digest. Binary formats give the varint bytes:
+With the `serde` feature on by default, `Multihash` implements `Serialize` and `Deserialize`. Human-readable formats give the codec name and the multibase digest. Binary formats give the bytes of the one wire form that the build enables: the multiformats bytes with the default features, and the sealed VBARE message with `vbare`:
 
 ```rust
 use multi_hash::Builder;
@@ -280,7 +297,7 @@ let doc = DocumentHash {
     timestamp: 1234567890,
 };
 
-// Serialize to JSON (human-readable - codec name + hex digest)
+// Serialize to JSON (human-readable - codec name + multibase digest)
 let json = serde_json::to_string(&doc).unwrap();
 println!("{}", json);
 
@@ -373,11 +390,17 @@ assert_eq!(algo.code(), 0x12);
 
 ## Testing
 
-The crate has 171 tests: 130 test functions and 41 doc examples. The suites cover unit, integration, property-based, security, XOF, FIPS, and doc-test paths:
+The crate runs its test suite once per valid feature set, because the two wire forms cannot share a serde build:
 
 ```bash
-# Run all tests
-cargo test --all-features
+# The default multiformats build, with the deprecated and wasm gates on
+cargo test --features deprecated,legacy_chacha20_fallback,wasm
+
+# The sealed vbare build (serde over the sealed bytes)
+cargo test --no-default-features --features std,serde,vbare,blake2,blake3,md5,ripemd,sha1,sha2,sha3,shake,deprecated,legacy_chacha20_fallback,wasm
+
+# Both forms without serde, which runs the cross-form suite
+cargo test --no-default-features --features std,multiformats,vbare,blake2,blake3,md5,ripemd,sha1,sha2,sha3,shake,deprecated,legacy_chacha20_fallback,wasm --test cross_form_tests
 
 # Run specific test suites
 cargo test --test edge_case_tests
@@ -385,6 +408,8 @@ cargo test --test integration_tests
 cargo test --test proptest_tests
 cargo test --test security_tests
 cargo test --test xof_tests
+cargo test --test serde_vbare --features vbare
+cargo test --test cross_form_tests --features vbare
 
 # Run the FIPS tests, which need the `fips` feature
 cargo test --test fips_tests --features fips
@@ -397,7 +422,7 @@ Linting and formatting:
 
 ```bash
 cargo fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --all-targets --features deprecated,legacy_chacha20_fallback,wasm -- -D warnings
 ```
 
 CI collects coverage with `cargo-llvm-cov` and uploads the result to Codecov.
@@ -417,30 +442,33 @@ Each hash family is its own feature, and all of them are on by default:
 | `sha3` | `Sha3224`, `Sha3256`, `Sha3384`, `Sha3512` | `sha3` |
 | `shake` | `Shake128`, `Shake256` (XOF) | `shake` |
 
-A family feature is only needed to compute a digest. With `default-features = false` and no family enabled, the crate still provides the `Multihash` type, its binary and multibase encoding, the codec lists and output-length checks, and `Builder::with_hash` for digests computed elsewhere. Streaming data with `Builder::update` into a codec whose family is off makes `try_build` return `Error::UnsupportedHash`.
+A family feature is only needed to compute a digest. With `default-features = false` and no family enabled, the crate still provides the `Multihash` type, `Builder::with_hash` for digests computed elsewhere, and the codec lists and output-length checks. Streaming data with `Builder::update` into a codec whose family is off makes `try_build` return `Error::UnsupportedHash`.
 
-- `serde` (default). Enables serde serialization and deserialization. When on, `Multihash` implements `Serialize` and `Deserialize`. Human-readable formats give the codec name and the hex digest. Binary formats give the varint bytes.
+- `serde` (default). Enables serde serialization and deserialization. Human-readable formats give the codec name and the multibase digest, the same in every build. Binary formats give the bytes of the one wire form that the build enables. The traits need exactly one wire form, so a build with `serde` and neither or both of `multiformats` and `vbare` does not compile.
+- `multiformats` (default). The multiformats wire form in `serde::multiformats`: the varint of the codec and the length-prefixed varbytes of the digest. It carries the byte conversions of `Multihash` (`Vec<u8>` from, `TryFrom<&[u8]>`, and `TryDecodeFrom`), and with `serde` the binary serde bytes are these.
+- `vbare` (off by default). The sealed VBARE wire form in `serde::vbare`: `Multihash::seal` and `Multihash::open` through the `VbareValue` trait, the `MultihashVersioned` envelope of the `multihash/v1.bare` schema, the `SCHEMA_VERSION` constant, and `WireError`. It turns on `std`. The schemas live in the crate's `schemas/vbare` directory. With `serde`, the binary serde bytes are the sealed message.
+- `std` (default). The `std` features of the `multi-*` dependencies, and `thiserror`/`serde` `std`. The `vbare` feature turns it on.
 - `fips` (additive, off by default). Exports `FIPS_CODECS` (13 codecs) and `SAFE_FIPS_CODECS` (8 codecs). They list the NIST FIPS approved hash algorithms. `SAFE_FIPS_CODECS` omits SHA-1 and the 224-bit algorithms that SP 800-131A restricts. `Blake2`, `Blake3`, `Md5`, and the RIPEMD codecs are not FIPS approved. SHA-1 is verification-only under NIST SP 800-131A Rev. 2. The SP 800-131A Rev. 3 draft deprecates SHA-1 and the 224-bit hashes through 2030 and disallows them after 2030.
 
 The `fips` feature composes with the default `serde` feature:
 
 ```toml
 [dependencies]
-multi-hash = { version = "3.0", features = ["fips"] }
+multi-hash = { version = "5.0", features = ["fips"] }
 ```
 
 ### Disabling Default Features
 
-This build has no hash crates and no serde; it decodes, encodes, and wraps existing digests only:
+This build has no hash crates, no serde, and no wire form; it wraps existing digests only:
 
 ```toml
 [dependencies]
-multi-hash = { version = "3.0", default-features = false }
+multi-hash = { version = "5.0", default-features = false }
 ```
 
 ## Security
 
-- `#![deny(unsafe_code)]` is set at the crate root.
+- `#![deny(unsafe_code)]` is set at the crate root. The generated code of the `vbare` schemas sets `unsafe_code` to `allow` inside one module, for its one `unsafe impl` of the `vbare` runtime's `Wire` trait. No other unsafe code exists.
 - All errors return `Result`. No path panics on invalid input.
 - All types are `Send + Sync` with no shared mutable state.
 - Hash computation uses vetted cryptographic libraries from the RustCrypto ecosystem.

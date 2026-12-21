@@ -1,0 +1,4 @@
+type Multihash struct {
+    codec: uint
+    hash: data
+}

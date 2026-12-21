@@ -52,6 +52,7 @@ fn test_missing_hash_detected() {
 
 /// Test malformed multihash data is rejected
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_malformed_data_rejected() {
     // Invalid varint encoding
     let invalid = vec![0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
@@ -61,6 +62,7 @@ fn test_malformed_data_rejected() {
 
 /// Test truncated multihash is rejected
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_truncated_multihash() {
     // Just a codec byte, no length or hash data
     let truncated = vec![0x12]; // SHA2-256 codec
@@ -70,6 +72,7 @@ fn test_truncated_multihash() {
 
 /// Test empty byte array is rejected
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_empty_bytes_rejected() {
     let result = Multihash::try_from(&[] as &[u8]);
     assert!(result.is_err());
@@ -124,9 +127,12 @@ fn test_null_safety() {
     assert!(null_mh.is_null());
 
     // Encoding null should not panic
-    let bytes: Vec<u8> = null_mh.into();
-    let decoded = Multihash::try_from(bytes.as_ref()).unwrap();
-    assert!(decoded.is_null());
+    #[cfg(feature = "multiformats")]
+    {
+        let bytes: Vec<u8> = null_mh.into();
+        let decoded = Multihash::try_from(bytes.as_ref()).unwrap();
+        assert!(decoded.is_null());
+    }
 }
 
 /// Test error types are Send + Sync
@@ -150,8 +156,11 @@ fn test_safe_hash_codecs_functional() {
         assert_eq!(mh.codec(), codec);
 
         // Should roundtrip
-        let bytes: Vec<u8> = mh.clone().into();
-        let decoded = Multihash::try_from(bytes.as_ref()).unwrap();
-        assert_eq!(mh, decoded);
+        #[cfg(feature = "multiformats")]
+        {
+            let bytes: Vec<u8> = mh.clone().into();
+            let decoded = Multihash::try_from(bytes.as_ref()).unwrap();
+            assert_eq!(mh, decoded);
+        }
     }
 }

@@ -22,8 +22,8 @@ use digest::Digest;
 use digest::{ExtendableOutput, Update};
 use multi_base::Base;
 use multi_codec::Codec;
-use multi_trait::{EncodeInto, Null, TryDecodeFrom};
-use multi_util::{BaseEncoded, CodecInfo, DetectedEncoder, EncodingInfo, Varbytes};
+use multi_trait::Null;
+use multi_util::{BaseEncoded, CodecInfo, DetectedEncoder, EncodingInfo};
 use subtle::ConstantTimeEq;
 #[cfg(feature = "blake2")]
 use typenum::consts::{U28, U32, U48, U64};
@@ -731,51 +731,6 @@ impl EncodingInfo for Multihash {
     }
 }
 
-impl From<Multihash> for Vec<u8> {
-    fn from(mh: Multihash) -> Self {
-        Self::from(&mh)
-    }
-}
-
-/// Encode a borrowed multihash without cloning it
-impl From<&Multihash> for Vec<u8> {
-    fn from(mh: &Multihash) -> Self {
-        // Pre-calculate total size: codec varint + length varint + hash bytes
-        let codec_bytes: Self = mh.codec.into();
-        let len_bytes = mh.hash.len().encode_into();
-        let total = codec_bytes.len() + len_bytes.len() + mh.hash.len();
-
-        let mut v = Self::with_capacity(total);
-        v.extend_from_slice(&codec_bytes);
-        v.extend_from_slice(&len_bytes);
-        v.extend_from_slice(&mh.hash);
-        v
-    }
-}
-
-impl<'a> TryFrom<&'a [u8]> for Multihash {
-    type Error = Error;
-
-    fn try_from(s: &'a [u8]) -> Result<Self, Self::Error> {
-        let (mh, _) = Self::try_decode_from(s)?;
-        Ok(mh)
-    }
-}
-
-impl<'a> TryDecodeFrom<'a> for Multihash {
-    type Error = Error;
-
-    fn try_decode_from(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), Self::Error> {
-        // decode the hashing codec
-        let (codec, ptr) = Codec::try_decode_from(bytes)?;
-        // decode the hash bytes
-        let (hash, ptr) = Varbytes::try_decode_from(ptr)?;
-        // pull the inner Vec<u8> out of Varbytes
-        let hash = hash.to_inner();
-        Ok((Self { codec, hash }, ptr))
-    }
-}
-
 /// Exposes direct access to the hash data
 impl AsRef<[u8]> for Multihash {
     fn as_ref(&self) -> &[u8] {
@@ -1115,7 +1070,10 @@ mod tests {
     }
 
     /// build a base encoded multihash of `data` with `codec`
-    #[cfg(any(feature = "sha1", feature = "sha2", feature = "sha3"))]
+    #[cfg(all(
+        feature = "multiformats",
+        any(feature = "sha1", feature = "sha2", feature = "sha3")
+    ))]
     fn streamed_encoded(codec: Codec, base: Base, data: &[u8]) -> EncodedMultihash {
         let mut builder = Builder::new(codec).unwrap();
         builder.update(data);
@@ -1136,7 +1094,8 @@ mod tests {
         feature = "sha1",
         feature = "sha2",
         feature = "sha3",
-        feature = "shake"
+        feature = "shake",
+        feature = "multiformats"
     ))]
     #[test]
     fn test_matrix() {
@@ -1202,7 +1161,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "sha3")]
+    #[cfg(all(feature = "sha3", feature = "multiformats"))]
     #[test]
     fn test_binary_roundtrip() {
         let mh1 = streamed_multihash(Codec::Sha3384, b"for great justice, move every zig!");
@@ -1211,7 +1170,7 @@ mod tests {
         assert_eq!(mh1, mh2);
     }
 
-    #[cfg(feature = "sha3")]
+    #[cfg(all(feature = "sha3", feature = "multiformats"))]
     #[test]
     fn test_encoded() {
         let mh = streamed_encoded(
@@ -1225,7 +1184,7 @@ mod tests {
         assert_eq!(mh, EncodedMultihash::try_from(s.as_str()).unwrap());
     }
 
-    #[cfg(feature = "sha3")]
+    #[cfg(all(feature = "sha3", feature = "multiformats"))]
     #[test]
     fn test_matching() {
         let mh1 = streamed_multihash(Codec::Sha3256, b"for great justice, move every zig!");
@@ -1247,7 +1206,7 @@ mod tests {
         assert!(mh2.is_null());
     }
 
-    #[cfg(feature = "sha1")]
+    #[cfg(all(feature = "sha1", feature = "multiformats"))]
     #[test]
     fn test_multihash_sha1() {
         // test cases from: https://github.com/multiformats/multihash?tab=readme-ov-file#example
@@ -1268,7 +1227,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "sha2")]
+    #[cfg(all(feature = "sha2", feature = "multiformats"))]
     #[test]
     fn test_multihash_sha2_256() {
         // test cases from: https://github.com/multiformats/multihash?tab=readme-ov-file#example
@@ -1300,8 +1259,8 @@ mod tests {
 
     #[cfg(feature = "sha2")]
     #[test]
-    fn test_multihash_in_indexmap() {
-        let mut map = std::collections::HashMap::new();
+    fn test_multihash_in_btreemap() {
+        let mut map = std::collections::BTreeMap::new();
 
         let mh1 = streamed_multihash(Codec::Sha2256, b"for great justice, move every zig!");
 
@@ -1590,8 +1549,13 @@ mod tests {
             .with_base_encoding(Base::Base58Btc)
             .try_build_encoded()
             .unwrap();
-        let s = mh.to_string();
-        assert_eq!(mh, EncodedMultihash::try_from(s.as_str()).unwrap());
+        #[cfg(feature = "multiformats")]
+        {
+            let s = mh.to_string();
+            assert_eq!(mh, EncodedMultihash::try_from(s.as_str()).unwrap());
+        }
+        // the builder is consumed, so this encoded value is the only product
+        drop(mh);
     }
 
     /// a builder with live hashing state stays `Send`, `Sync`, `Clone`, and
@@ -1642,6 +1606,7 @@ mod tests {
 
     /// decode stays format-validity only: a digest of the wrong length still
     /// decodes outside the builder
+    #[cfg(feature = "multiformats")]
     #[test]
     fn test_decode_ignores_digest_policy() {
         let mut bytes = vec![0x12u8, 0x10];
@@ -1780,12 +1745,16 @@ mod tests {
                 "codec {codec:?}: short digest is not a prefix of long digest"
             );
 
-            let short_bytes: Vec<u8> = short.into();
-            let long_bytes: Vec<u8> = long.into();
-            assert_ne!(
-                short_bytes, long_bytes,
-                "codec {codec:?}: digest encodings matched across lengths"
-            );
+            // the two digests still encode as distinct multihashes
+            #[cfg(feature = "multiformats")]
+            {
+                let short_bytes: Vec<u8> = short.into();
+                let long_bytes: Vec<u8> = long.into();
+                assert_ne!(
+                    short_bytes, long_bytes,
+                    "codec {codec:?}: digest encodings matched across lengths"
+                );
+            }
         }
     }
 

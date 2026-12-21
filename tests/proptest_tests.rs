@@ -13,7 +13,9 @@
 
 use multi_codec::Codec;
 use multi_hash::{Builder, HASH_CODECS, Multihash};
+#[cfg(feature = "multiformats")]
 use multi_trait::TryDecodeFrom;
+#[cfg(feature = "multiformats")]
 use multi_util::CodecInfo;
 use proptest::prelude::*;
 
@@ -41,6 +43,7 @@ fn hash_bytes(codec: Codec, data: &[u8]) -> Multihash {
 
 /// Property: Multihash encoding and decoding should roundtrip
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_multihash_roundtrip() {
     proptest!(|(data in prop::collection::vec(any::<u8>(), 0..1024))| {
         for &codec in &HASH_CODECS {
@@ -64,9 +67,12 @@ fn test_hash_deterministic() {
 
             prop_assert_eq!(&mh1, &mh2);
 
-            let bytes1: Vec<u8> = mh1.into();
-            let bytes2: Vec<u8> = mh2.into();
-            prop_assert_eq!(&bytes1, &bytes2);
+            #[cfg(feature = "multiformats")]
+            {
+                let bytes1: Vec<u8> = mh1.into();
+                let bytes2: Vec<u8> = mh2.into();
+                prop_assert_eq!(&bytes1, &bytes2);
+            }
         }
     });
 }
@@ -87,6 +93,7 @@ fn test_different_data_different_hash() {
 
 /// Property: Codec is preserved through encoding/decoding
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_codec_preserved() {
     proptest!(|(data in prop::collection::vec(any::<u8>(), 0..256))| {
         for &codec in &HASH_CODECS {

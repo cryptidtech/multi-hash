@@ -13,17 +13,46 @@ categories = ["cryptography", "encoding"]
 
 [features]
 default = [
+    "std",
+    "serde",
+    "multiformats",
     "blake2",
     "blake3",
     "md5",
     "ripemd",
-    "serde",
     "sha1",
     "sha2",
     "sha3",
     "shake",
 ]
-
+std = [
+    "multi-base/std",
+    "multi-codec/std",
+    "multi-trait/std",
+    "multi-util/std",
+    "thiserror/std",
+    "serde?/std",
+]
+# The multiformats wire form: the `multi-trait` impls of `Multihash`
+# (`EncodeInto` through the byte conversions and `TryDecodeFrom`) and with
+# `serde` the multiformats bytes of the binary serde form. The code lives
+# in `serde::multiformats`.
+multiformats = ["multi-codec/multiformats", "multi-util/multiformats"]
+# The serde traits of `Multihash`. They need exactly one wire form: `serde`
+# with neither or both of `multiformats` and `vbare` is a compile error.
+serde = ["dep:serde", "multi-codec/serde", "multi-util/serde"]
+# The sealed VBARE wire form: `MultihashVersioned`, the schemas of
+# `schemas/vbare`, `Multihash::seal` and `Multihash::open`, and with `serde`
+# the sealed bytes of the binary serde form. The code lives in
+# `serde::vbare`. The `vbare` runtime needs `std`.
+vbare = [
+    "std",
+    "dep:anyhow",
+    "dep:vbare",
+    "dep:vbare-compiler",
+    "multi-codec/vbare",
+    "multi-util/vbare",
+]
 # each hash family is its own feature; with none enabled the crate still
 # provides the Multihash type, its encoding, and Builder::with_hash
 blake2 = ["dep:blake2", "dep:digest", "dep:typenum"]
@@ -32,7 +61,6 @@ blake3 = ["dep:blake3"]
 fips = []
 md5 = ["dep:digest", "dep:md-5"]
 ripemd = ["dep:digest", "dep:ripemd"]
-serde = ["dep:serde"]
 sha1 = ["dep:digest", "dep:sha1"]
 sha2 = ["dep:digest", "dep:sha2"]
 sha3 = ["dep:digest", "dep:sha3"]
@@ -44,15 +72,16 @@ legacy_chacha20_fallback = []
 wasm = []
 
 [dependencies]
+anyhow = { version = "1", optional = true }
 blake2 = { version = "0.11.0", optional = true }
 blake3 = { version = "1.8", features = ["traits-preview", "zeroize"], optional = true }
 digest = { version = "0.11", features = ["alloc"], optional = true }
 hex = "0.4"
 md-5 = { version = "0.11", optional = true }
-multi-base = "1.1"
-multi-codec = "2.0"
-multi-trait = "1.1"
-multi-util = "2.0"
+multi-base = { version = "1.1", default-features = false }
+multi-codec = { version = "4.1", default-features = false }
+multi-trait = { version = "1.1", default-features = false }
+multi-util = { version = "3.0", default-features = false }
 ripemd = { version = "0.2", optional = true }
 serde = { version = "1.0", default-features = false, features = ["alloc", "derive"], optional = true }
 sha1 = { version = "0.11", optional = true }
@@ -60,17 +89,28 @@ sha2 = { version = "0.11", optional = true }
 sha3 = { version = "0.12", optional = true }
 shake = { version = "0.1", optional = true }
 subtle = "2"
-thiserror = { version = "2.0" }
+thiserror = { version = "2.0", default-features = false }
 typenum = { version = "1.20", optional = true }
 unsigned-varint = { version = "0.8", features = ["std"] }
+vbare = { version = "0.2", optional = true }
 
 [dev-dependencies]
 ciborium = "0.2"
 criterion = { version = "0.8", features = ["html_reports"] }
 hex = "0.4"
+multi-trait = "1.1"
+postcard = { version = "1", features = ["use-std"] }
 proptest = "1.11"
+serde_bare = "0.5"
+serde_cbor_2 = "0.13"
 serde_json = "1.0"
 serde_test = "1.0"
+toml = "0.9"
+vbare = "0.2"
+yaml_serde = "0.10"
+
+[build-dependencies]
+vbare-compiler = { version = "0.2", optional = true }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
@@ -88,4 +128,53 @@ unsafe_code = "deny"
 name = "multihash_bench"
 harness = false
 path = "benches/multihash_bench.rs"
-required-features = ["blake3", "md5", "sha2", "sha3", "shake"]
+required-features = ["multiformats", "blake3", "sha2", "sha3", "shake"]
+
+[[test]]
+name = "edge_case_tests"
+path = "tests/edge_case_tests.rs"
+
+[[test]]
+name = "fips_tests"
+path = "tests/fips_tests.rs"
+
+[[test]]
+name = "integration_tests"
+path = "tests/integration_tests.rs"
+
+[[test]]
+name = "proptest_tests"
+path = "tests/proptest_tests.rs"
+
+[[test]]
+name = "security_tests"
+path = "tests/security_tests.rs"
+
+[[test]]
+name = "xof_tests"
+path = "tests/xof_tests.rs"
+
+[[test]]
+name = "serde_multiformats_binary"
+path = "tests/serde_multiformats_binary.rs"
+required-features = ["serde", "multiformats"]
+
+[[test]]
+name = "serde_multiformats_readable"
+path = "tests/serde_multiformats_readable.rs"
+required-features = ["serde", "multiformats"]
+
+[[test]]
+name = "serde_vbare"
+path = "tests/serde_vbare.rs"
+required-features = ["serde", "vbare"]
+
+[[test]]
+name = "vbare_tests"
+path = "tests/vbare_tests.rs"
+required-features = ["vbare"]
+
+[[test]]
+name = "cross_form_tests"
+path = "tests/cross_form_tests.rs"
+required-features = ["multiformats", "vbare"]

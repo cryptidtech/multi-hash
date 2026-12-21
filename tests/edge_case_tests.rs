@@ -13,7 +13,9 @@
 
 use multi_codec::Codec;
 use multi_hash::{Builder, Error, HASH_CODECS, Multihash, SAFE_HASH_CODECS};
-use multi_trait::{Null, TryDecodeFrom};
+use multi_trait::Null;
+#[cfg(feature = "multiformats")]
+use multi_trait::TryDecodeFrom;
 use multi_util::CodecInfo;
 
 /// the output length these tests request for an XOF codec
@@ -104,6 +106,7 @@ fn test_large_data() {
 
 /// Test binary encoding/decoding roundtrip
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_binary_roundtrip_all_algorithms() {
     let data = b"test data";
 
@@ -195,6 +198,7 @@ fn test_clone() {
 
 /// Test `TryDecodeFrom` with trailing data
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_decode_with_trailing_data() {
     let mh1 = hash_bytes(Codec::Sha2256, b"test");
 
@@ -208,6 +212,7 @@ fn test_decode_with_trailing_data() {
 
 /// Test that truncated data fails gracefully
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_truncated_data() {
     let mh = hash_bytes(Codec::Sha2256, b"test");
 

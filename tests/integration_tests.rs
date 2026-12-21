@@ -15,6 +15,7 @@
 use multi_base::Base;
 use multi_codec::Codec;
 use multi_hash::{Builder, EncodedMultihash, Multihash};
+#[cfg(feature = "multiformats")]
 use multi_trait::TryDecodeFrom;
 use multi_util::{CodecInfo, EncodingInfo};
 
@@ -84,8 +85,11 @@ fn test_multibase_integration() {
         let encoded = hash_encoded(Codec::Sha2256, base, b"test data");
 
         // Should be able to convert to string and back
-        let s = encoded.to_string();
-        assert_ne!(s, "");
+        #[cfg(feature = "multiformats")]
+        {
+            let s = encoded.to_string();
+            assert_ne!(s, "");
+        }
 
         // Encoding should preserve the base
         assert_eq!(encoded.encoding(), base);
@@ -94,6 +98,7 @@ fn test_multibase_integration() {
 
 /// Test integration with multi-trait
 #[test]
+#[cfg(feature = "multiformats")]
 fn test_multitrait_integration() {
     let mh1 = hash_bytes(Codec::Sha3256, b"multitrait test");
 
@@ -184,8 +189,11 @@ fn test_full_workspace_integration() {
     assert_eq!(encoded.encoding(), base);
 
     // Verify encoding works
-    let s = encoded.to_string();
-    assert_ne!(s, "");
+    #[cfg(feature = "multiformats")]
+    {
+        let s = encoded.to_string();
+        assert_ne!(s, "");
+    }
 }
 
 #[cfg(feature = "serde")]
