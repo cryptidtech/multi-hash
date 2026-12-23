@@ -26,7 +26,7 @@
 //! forms and the offset between them.
 //!
 //! ```rust
-//! # #[cfg(feature = "sha2")] {
+//! # #[cfg(all(feature = "sha2", not(feature = "pqc")))] {
 //! use multi_codec::Codec;
 //! use multi_hash::{
 //!     Builder,

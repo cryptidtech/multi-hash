@@ -162,6 +162,44 @@ pub const SAFE_FIPS_CODECS: [Codec; 8] = [
     Codec::Shake256,
 ];
 
+/// the post-quantum hash codecs
+///
+/// The list holds the supported hash algorithms whose digests are 384 or
+/// 512 bits: Blake2b-384 and Blake2b-512, SHA-384 and SHA-512, SHA3-384 and
+/// SHA3-512, and the extendable-output functions `Blake3` and `Shake256`,
+/// which build 48 and 64 octet digests under the `pqc` profile.
+///
+/// With the `pqc` feature enabled, [`Builder::new`] accepts a multihash
+/// build only through this list: every codec outside it, including the
+/// classical and 256-bit digests of [`HASH_CODECS`], rejects with
+/// `Error::UnsupportedHash`, and [`Builder::try_build`] rejects a `Blake3`
+/// or `Shake256` digest length other than 48 or 64 octets with
+/// `Error::PqcDigestLength`. Decoding stays permissive: a multihash of any
+/// codec, and the null multihash, still decode and re-encode without
+/// `pqc` checks.
+///
+/// # Examples
+///
+/// ```
+/// use multi_hash::PQC_HASH_CODECS;
+/// use multi_codec::Codec;
+///
+/// assert!(PQC_HASH_CODECS.contains(&Codec::Sha3384));
+/// assert!(PQC_HASH_CODECS.contains(&Codec::Shake256));
+/// assert!(!PQC_HASH_CODECS.contains(&Codec::Sha2256));
+/// assert!(!PQC_HASH_CODECS.contains(&Codec::Shake128));
+/// ```
+pub const PQC_HASH_CODECS: [Codec; 8] = [
+    Codec::Blake2B384,
+    Codec::Blake2B512,
+    Codec::Sha2384,
+    Codec::Sha2512,
+    Codec::Sha3384,
+    Codec::Sha3512,
+    Codec::Blake3,
+    Codec::Shake256,
+];
+
 /// the multicodec sigil for multihash
 pub const SIGIL: Codec = Codec::Multihash;
 
@@ -243,6 +281,8 @@ fn validate_digest_length(codec: Codec, hash: &[u8]) -> Result<(), Error> {
             let actual = hash.len();
             if actual == 0 || actual > MAX_HASH_LENGTH {
                 Err(Error::output_len_invalid(codec, actual, MAX_HASH_LENGTH))
+            } else if !pqc_xof_length_allowed(codec, actual) {
+                Err(Error::pqc_digest_length(codec, actual))
             } else {
                 Ok(())
             }
@@ -251,18 +291,58 @@ fn validate_digest_length(codec: Codec, hash: &[u8]) -> Result<(), Error> {
     }
 }
 
+/// the digest octet lengths the `pqc` profile allows for the XOF codecs
+///
+/// The XOF codecs of [`PQC_HASH_CODECS`] build only digests of these
+/// lengths under the `pqc` feature: the octet sizes of the 384-bit and
+/// 512-bit outputs the profile allows. The fixed-output codecs of the
+/// list already produce exactly these two lengths.
+#[cfg(feature = "pqc")]
+const PQC_XOF_LENGTHS: [usize; 2] = [48, 64];
+
+/// check whether the `pqc` profile allows a digest length
+///
+/// With the `pqc` feature, a `Blake3` or `Shake256` digest that is not 48
+/// or 64 octets rejects with [`Error::pqc_digest_length`]: the profile
+/// allows only 384-bit and 512-bit outputs. The fixed-output codecs of the
+/// [`PQC_HASH_CODECS`] list build their policy lengths only, which are
+/// already 48 and 64 octets, so the check passes for them. Without `pqc`,
+/// the check always passes.
+#[cfg(feature = "pqc")]
+const fn pqc_xof_length_allowed(codec: Codec, digest_len: usize) -> bool {
+    match codec {
+        Codec::Blake3 | Codec::Shake256 => {
+            digest_len == PQC_XOF_LENGTHS[0] || digest_len == PQC_XOF_LENGTHS[1]
+        }
+        _ => true,
+    }
+}
+
+/// the no-op `pqc` check of a build without the `pqc` feature
+///
+/// A build without `pqc` applies no digest-length restriction over the
+/// codec's own output policy, so the check always passes.
+#[cfg(not(feature = "pqc"))]
+const fn pqc_xof_length_allowed(_codec: Codec, _digest_len: usize) -> bool {
+    true
+}
+
 /// validate the XOF output length a builder requests at build time
 ///
-/// The length runs through the `1..=MAX_HASH_LENGTH` policy before any
-/// allocation or squeeze.
+/// The length runs through the `1..=MAX_HASH_LENGTH` policy and then the
+/// `pqc` profile restriction before any allocation or squeeze.
 const fn validate_output_len(codec: Codec, output_len: Option<usize>) -> Result<usize, Error> {
-    match output_len {
-        None => Err(Error::output_len_required(codec)),
+    let len = match output_len {
+        None => return Err(Error::output_len_required(codec)),
         Some(len) if len == 0 || len > MAX_HASH_LENGTH => {
-            Err(Error::output_len_invalid(codec, len, MAX_HASH_LENGTH))
+            return Err(Error::output_len_invalid(codec, len, MAX_HASH_LENGTH));
         }
-        Some(len) => Ok(len),
+        Some(len) => len,
+    };
+    if !pqc_xof_length_allowed(codec, len) {
+        return Err(Error::pqc_digest_length(codec, len));
     }
+    Ok(len)
 }
 
 /// the streaming hasher state for one supported codec
@@ -801,7 +881,7 @@ impl fmt::Debug for Multihash {
 /// # Examples
 ///
 /// ```
-/// # #[cfg(feature = "sha2")] {
+/// # #[cfg(all(feature = "sha2", not(feature = "pqc")))] {
 /// use multi_hash::Builder;
 /// use multi_codec::Codec;
 ///
@@ -837,7 +917,11 @@ impl Builder {
     /// # Errors
     ///
     /// Returns `Error::UnsupportedHash` if `codec` is not a recognized hash
-    /// algorithm in [`HASH_CODECS`].
+    /// algorithm in [`HASH_CODECS`]. With the `pqc` feature enabled, it
+    /// returns `Error::UnsupportedHash` for every codec outside
+    /// [`PQC_HASH_CODECS`], the 384-bit and 512-bit digests, including the
+    /// classical codecs of [`HASH_CODECS`] whose hash families are compiled
+    /// in.
     ///
     /// # Examples
     ///
@@ -848,8 +932,24 @@ impl Builder {
     /// let result = Builder::new(Codec::Identity);
     /// assert!(matches!(result, Err(Error::UnsupportedHash { .. })));
     /// ```
+    ///
+    /// With the `pqc` feature, the profile restricts the accepted codecs:
+    ///
+    /// ```
+    /// # #[cfg(feature = "pqc")] {
+    /// use multi_hash::{Builder, Error};
+    /// use multi_codec::Codec;
+    ///
+    /// let result = Builder::new(Codec::Sha2256);
+    /// assert!(matches!(result, Err(Error::UnsupportedHash { codec }) if codec == Codec::Sha2256));
+    /// # }
+    /// ```
     pub fn new(codec: Codec) -> Result<Self, Error> {
         if !HASH_CODECS.contains(&codec) {
+            return Err(Error::unsupported_hash(codec));
+        }
+        #[cfg(feature = "pqc")]
+        if !PQC_HASH_CODECS.contains(&codec) {
             return Err(Error::unsupported_hash(codec));
         }
         Ok(Self {
@@ -870,7 +970,7 @@ impl Builder {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "sha2")] {
+    /// # #[cfg(all(feature = "sha2", not(feature = "pqc")))] {
     /// use multi_hash::Builder;
     /// use multi_codec::Codec;
     ///
@@ -906,7 +1006,7 @@ impl Builder {
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "blake3")] {
+    /// # #[cfg(all(feature = "blake3", not(feature = "pqc")))] {
     /// use multi_hash::Builder;
     /// use multi_codec::Codec;
     ///
@@ -996,7 +1096,9 @@ impl Builder {
     /// digest length does not match the codec's policy. For the XOF codecs,
     /// returns `Error::OutputLenRequired` when no output length was set for
     /// streamed data, and `Error::OutputLenInvalid` for an output length
-    /// outside `1..=MAX_HASH_LENGTH`.
+    /// outside `1..=MAX_HASH_LENGTH`. With the `pqc` feature, returns
+    /// `Error::PqcDigestLength` when a `Blake3` or `Shake256` digest is not
+    /// 48 or 64 octets.
     pub fn try_build(self) -> Result<Multihash, Error> {
         let Self {
             codec,
@@ -1048,8 +1150,17 @@ mod tests {
     /// the output length these tests request for an XOF codec
     ///
     /// Fixed-output codecs ignore an output length, so the helper applies
-    /// only to the XOF arms, `Blake3`, `Shake128`, and `Shake256`.
-    #[cfg(any(feature = "sha1", feature = "sha2", feature = "sha3"))]
+    /// only to the XOF arms, `Blake3`, `Shake128`, and `Shake256`. The
+    /// second cfg arm keeps the helper for
+    /// [`test_binary_roundtrip`](fn.test_binary_roundtrip) in a `pqc`
+    /// build, whose callers otherwise all carry `not(feature = "pqc")`.
+    #[cfg(any(
+        all(
+            not(feature = "pqc"),
+            any(feature = "sha1", feature = "sha2", feature = "sha3")
+        ),
+        all(feature = "sha3", feature = "multiformats")
+    ))]
     fn xof_output_len(codec: Codec) -> Option<usize> {
         match codec {
             Codec::Blake3 | Codec::Shake128 => Some(32),
@@ -1059,7 +1170,14 @@ mod tests {
     }
 
     /// build a multihash of `data` with `codec`, streaming the data
-    #[cfg(any(feature = "sha2", feature = "sha3"))]
+    ///
+    /// The second cfg arm keeps the helper for
+    /// [`test_binary_roundtrip`](fn.test_binary_roundtrip) in a `pqc`
+    /// build, whose callers otherwise all carry `not(feature = "pqc")`.
+    #[cfg(any(
+        all(not(feature = "pqc"), any(feature = "sha2", feature = "sha3")),
+        all(feature = "sha3", feature = "multiformats")
+    ))]
     fn streamed_multihash(codec: Codec, data: &[u8]) -> Multihash {
         let mut builder = Builder::new(codec).unwrap();
         builder.update(data);
@@ -1074,6 +1192,7 @@ mod tests {
         feature = "multiformats",
         any(feature = "sha1", feature = "sha2", feature = "sha3")
     ))]
+    #[cfg(not(feature = "pqc"))]
     fn streamed_encoded(codec: Codec, base: Base, data: &[u8]) -> EncodedMultihash {
         let mut builder = Builder::new(codec).unwrap();
         builder.update(data);
@@ -1097,6 +1216,7 @@ mod tests {
         feature = "shake",
         feature = "multiformats"
     ))]
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_matrix() {
         let hashers = vec![
@@ -1170,6 +1290,7 @@ mod tests {
         assert_eq!(mh1, mh2);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "sha3", feature = "multiformats"))]
     #[test]
     fn test_encoded() {
@@ -1184,6 +1305,7 @@ mod tests {
         assert_eq!(mh, EncodedMultihash::try_from(s.as_str()).unwrap());
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "sha3", feature = "multiformats"))]
     #[test]
     fn test_matching() {
@@ -1206,6 +1328,7 @@ mod tests {
         assert!(mh2.is_null());
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "sha1", feature = "multiformats"))]
     #[test]
     fn test_multihash_sha1() {
@@ -1227,6 +1350,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "sha2", feature = "multiformats"))]
     #[test]
     fn test_multihash_sha2_256() {
@@ -1257,6 +1381,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_multihash_in_btreemap() {
@@ -1272,6 +1397,7 @@ mod tests {
         assert_eq!(map.len(), 2);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_ct_eq_equal() {
@@ -1281,6 +1407,7 @@ mod tests {
         assert_eq!(mh1.ct_eq(&mh2).unwrap_u8(), 1);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_ct_eq_unequal_hash() {
@@ -1290,6 +1417,7 @@ mod tests {
         assert_eq!(mh1.ct_eq(&mh2).unwrap_u8(), 0);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_ct_eq_unequal_codec() {
@@ -1305,6 +1433,7 @@ mod tests {
         assert_eq!(mh1.ct_eq(&mh3).unwrap_u8(), 0);
     }
 
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_ct_eq_unequal_length() {
@@ -1332,6 +1461,7 @@ mod tests {
 
     /// a builder without streamed data and without an explicit digest fails
     /// at build time
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_builder_missing_hash_state() {
@@ -1340,6 +1470,7 @@ mod tests {
     }
 
     /// streaming feeds data through the lazy hasher
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_builder_update_streaming() {
@@ -1357,6 +1488,7 @@ mod tests {
     }
 
     /// streaming in chunks equals hashing the whole input at once
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_builder_update_chunks_match_whole() {
@@ -1374,6 +1506,7 @@ mod tests {
     }
 
     /// an exact-length digest is accepted and used as-is
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_builder_with_hash_exact_length() {
         let hash = vec![7u8; 32];
@@ -1388,6 +1521,7 @@ mod tests {
 
     /// a wrong-length digest is rejected for a fixed-output codec, and an
     /// out-of-policy digest is rejected for an XOF codec
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_builder_with_hash_wrong_length() {
         for &codec in &HASH_CODECS {
@@ -1426,6 +1560,7 @@ mod tests {
 
     /// streaming a codec whose hash family feature is disabled fails with
     /// `UnsupportedHash`, while an explicit digest still builds
+    #[cfg(not(feature = "pqc"))]
     #[cfg(not(feature = "md5"))]
     #[test]
     fn test_builder_disabled_codec() {
@@ -1453,6 +1588,7 @@ mod tests {
     }
 
     /// a digest set with `with_hash` takes precedence over streamed data
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_with_hash_precedence() {
@@ -1464,6 +1600,7 @@ mod tests {
     }
 
     /// a wrong-length explicit digest fails even with valid streamed data
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_with_hash_precedence_validates_length() {
@@ -1485,6 +1622,7 @@ mod tests {
         feature = "sha3",
         feature = "shake"
     ))]
+    #[cfg(not(feature = "pqc"))]
     #[test]
     fn test_builder_stream_policy_lengths() {
         for &codec in &HASH_CODECS {
@@ -1523,6 +1661,7 @@ mod tests {
     }
 
     /// `try_build` consumes the builder; a clone keeps building independently
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "blake3", feature = "sha2", feature = "sha3"))]
     #[test]
     fn test_try_build_consumes_builder() {
@@ -1540,6 +1679,7 @@ mod tests {
     }
 
     /// `try_build_encoded` consumes the builder too
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha3")]
     #[test]
     fn test_try_build_encoded_consumes_builder() {
@@ -1560,6 +1700,7 @@ mod tests {
 
     /// a builder with live hashing state stays `Send`, `Sync`, `Clone`, and
     /// `Debug`, and its cloned state builds the same digest
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha3")]
     #[test]
     fn test_builder_send_sync_streaming() {
@@ -1586,6 +1727,7 @@ mod tests {
 
     /// builder debug output names the codec and the active hasher without
     /// exposing hash state
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_builder_debug() {
@@ -1616,22 +1758,38 @@ mod tests {
         assert_eq!(mh.as_ref().len(), 16);
     }
 
-    /// the codec constants list 25 supported and 10 safe codecs, and the
-    /// XOF output cap is the 16 MiB value that matches the `Varbytes`
-    /// decode cap in `multi-util`
+    /// the codec constants list 25 supported and 10 safe codecs, the list
+    /// of 384-bit and 512-bit post-quantum codecs, and the XOF output cap
+    /// is the 16 MiB value that matches the `Varbytes` decode cap in
+    /// `multi-util`
     #[test]
     fn test_codec_constant_lengths() {
         assert_eq!(HASH_CODECS.len(), 25);
         assert_eq!(SAFE_HASH_CODECS.len(), 10);
+        assert_eq!(PQC_HASH_CODECS.len(), 8);
         assert_eq!(MAX_HASH_LENGTH, 16 * 1024 * 1024);
         assert_eq!(HASH_CODECS[23], Codec::Shake128);
         assert_eq!(HASH_CODECS[24], Codec::Shake256);
         assert_eq!(SAFE_HASH_CODECS[8], Codec::Shake128);
         assert_eq!(SAFE_HASH_CODECS[9], Codec::Shake256);
+        assert_eq!(
+            PQC_HASH_CODECS,
+            [
+                Codec::Blake2B384,
+                Codec::Blake2B512,
+                Codec::Sha2384,
+                Codec::Sha2512,
+                Codec::Sha3384,
+                Codec::Sha3512,
+                Codec::Blake3,
+                Codec::Shake256,
+            ]
+        );
     }
 
     /// a streamed XOF build without an output length fails with
     /// `OutputLenRequired`
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "blake3", feature = "shake"))]
     #[test]
     fn test_xof_output_len_required() {
@@ -1656,6 +1814,7 @@ mod tests {
 
     /// a zero or over-limit XOF output length fails with `OutputLenInvalid`
     /// before any allocation or squeeze
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "blake3", feature = "shake"))]
     #[test]
     fn test_xof_output_len_invalid() {
@@ -1681,6 +1840,7 @@ mod tests {
     }
 
     /// the minimum XOF output length of one byte builds
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "blake3", feature = "shake"))]
     #[test]
     fn test_xof_output_len_minimum() {
@@ -1695,6 +1855,7 @@ mod tests {
     }
 
     /// fixed-output codecs ignore an `output_len` setting
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
     fn test_fixed_output_ignores_output_len() {
@@ -1717,6 +1878,7 @@ mod tests {
     /// XOF prefix consistency: a short streamed digest prefixes the long
     /// digest of the same input, while the two multihashes still encode
     /// differently
+    #[cfg(not(feature = "pqc"))]
     #[cfg(all(feature = "blake3", feature = "shake"))]
     #[test]
     fn test_xof_prefix_consistency() {
@@ -1760,6 +1922,7 @@ mod tests {
 
     /// a builder streaming an XOF stays `Send` and `Sync`, and the digest
     /// built across a thread matches the one-shot digest
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "shake")]
     #[test]
     fn test_xof_send_sync_streaming() {
@@ -1789,6 +1952,7 @@ mod tests {
     /// an explicit XOF digest inside the `1..=MAX_HASH_LENGTH` policy
     /// builds, and the digest takes precedence over an `output_len`
     /// setting
+    #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "shake")]
     #[test]
     fn test_xof_with_hash_policy() {

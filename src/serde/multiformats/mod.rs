@@ -8,6 +8,7 @@
 //! multihash is these bytes.
 //!
 //! ```
+//! # #[cfg(not(feature = "pqc"))] {
 //! use multi_hash::{Builder, Multihash};
 //! use multi_codec::Codec;
 //! use multi_trait::TryDecodeFrom;
@@ -25,6 +26,7 @@
 //! let (decoded, remaining) = Multihash::try_decode_from(&bytes)?;
 //! assert_eq!(decoded, mh);
 //! assert!(remaining.is_empty());
+//! # }
 //! # Ok::<(), multi_hash::Error>(())
 //! ```
 //!
@@ -32,6 +34,7 @@
 //! [`TryDecodeFrom`] form, which returns the remaining bytes:
 //!
 //! ```
+//! # #[cfg(not(feature = "pqc"))] {
 //! use multi_hash::{Builder, Multihash};
 //! use multi_codec::Codec;
 //! use multi_trait::TryDecodeFrom;
@@ -47,6 +50,7 @@
 //! let (decoded, rest) = Multihash::try_decode_from(&stream)?;
 //! assert_eq!(decoded, mh);
 //! assert_eq!(rest, &[0xFF]);
+//! # }
 //! # Ok::<(), multi_hash::Error>(())
 //! ```
 

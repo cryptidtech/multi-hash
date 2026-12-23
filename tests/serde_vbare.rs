@@ -12,6 +12,7 @@
 //! digest, the readable form of every build. This target needs the `serde`
 //! and `vbare` features.
 #![cfg(all(feature = "blake2", feature = "sha2"))]
+#![cfg(not(feature = "pqc"))]
 
 use multi_codec::Codec;
 use multi_hash::{Builder, Multihash};

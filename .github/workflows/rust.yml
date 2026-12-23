@@ -161,3 +161,27 @@ jobs:
 
       - name: Run cargo audit
         run: cargo audit
+
+  # The pqc build profile over the multiformats set: Builder::new accepts
+  # only the codecs of PQC_HASH_CODECS, the 384-bit and 512-bit digests,
+  # and a Blake3 or Shake256 digest is 48 or 64 octets. The profile needs
+  # no new crate, so the lint and the tests of the default build with pqc
+  # added are the whole check.
+  pqc:
+    needs: [build_linux, build_macos]
+    name: PQC Profile
+    runs-on: [self-hosted, linux, x64]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Code Lint (pqc)
+        run: cargo clippy --all-targets $MULTIFORMATS --features pqc -- -D warnings
+
+      - name: Run tests (pqc)
+        run: cargo test --verbose $MULTIFORMATS --features pqc

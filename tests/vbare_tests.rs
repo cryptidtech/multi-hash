@@ -7,6 +7,7 @@
 //! varint of the hashing codec, and the `data` digest bytes. This target
 //! needs the `vbare` feature.
 #![cfg(feature = "sha2")]
+#![cfg(not(feature = "pqc"))]
 
 use ::vbare::Bytes;
 use multi_codec::Codec;
