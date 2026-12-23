@@ -9,13 +9,17 @@
 ))]
 
 use multi_codec::Codec;
-use multi_hash::{Builder, Error, Multihash, SAFE_HASH_CODECS};
+#[cfg(not(feature = "pqc"))]
+use multi_hash::SAFE_HASH_CODECS;
+use multi_hash::{Builder, Error, Multihash};
+#[cfg(not(feature = "pqc"))]
 use multi_util::CodecInfo;
 
 /// the output length these tests request for an XOF codec
 ///
 /// Fixed-output codecs ignore an output length, so the helper applies
 /// only to the XOF arms, `Blake3`, `Shake128`, and `Shake256`.
+#[cfg(not(feature = "pqc"))]
 const fn xof_output_len(codec: Codec) -> Option<usize> {
     match codec {
         Codec::Blake3 | Codec::Shake128 => Some(32),
@@ -25,6 +29,7 @@ const fn xof_output_len(codec: Codec) -> Option<usize> {
 }
 
 /// build a multihash of `data` with `codec`, streaming the data
+#[cfg(not(feature = "pqc"))]
 fn hash_bytes(codec: Codec, data: &[u8]) -> Multihash {
     let mut builder = Builder::new(codec).unwrap();
     builder.update(data);
@@ -43,6 +48,7 @@ fn test_invalid_codec_rejected() {
 }
 
 /// Test that empty hash data is detected
+#[cfg(not(feature = "pqc"))]
 #[test]
 fn test_missing_hash_detected() {
     let result = Builder::new(Codec::Sha2256).unwrap().try_build();
@@ -79,6 +85,7 @@ fn test_empty_bytes_rejected() {
 }
 
 /// Test concurrent hash computation
+#[cfg(not(feature = "pqc"))]
 #[test]
 fn test_concurrent_hashing() {
     use std::sync::Arc;
@@ -104,6 +111,7 @@ fn test_concurrent_hashing() {
 }
 
 /// Test that same input produces same hash across threads
+#[cfg(not(feature = "pqc"))]
 #[test]
 fn test_deterministic_across_threads() {
     use std::thread;
@@ -146,6 +154,7 @@ fn test_error_send_sync() {
 }
 
 /// Test all safe hash codecs work
+#[cfg(not(feature = "pqc"))]
 #[test]
 fn test_safe_hash_codecs_functional() {
     let data = b"safety test data";

@@ -10,6 +10,7 @@
     feature = "sha3",
     feature = "shake"
 ))]
+#![cfg(not(feature = "pqc"))]
 #![allow(clippy::unreadable_literal)]
 
 use multi_base::Base;

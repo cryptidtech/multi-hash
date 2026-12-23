@@ -18,6 +18,7 @@
 //! digest: it is no BLAKE2b-256 value, because the codecs are distinct
 //! algorithms.
 #![cfg(all(feature = "blake3", feature = "sha2", feature = "shake"))]
+#![cfg(not(feature = "pqc"))]
 #![allow(clippy::unreadable_literal)]
 
 use multi_base::Base;

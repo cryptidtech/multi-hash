@@ -38,14 +38,16 @@
 //! See [`HASH_CODECS`] for the complete list and [`SAFE_HASH_CODECS`] for the
 //! recommended algorithms. With the `fips` feature enabled, the crate also
 //! exports `FIPS_CODECS` and `SAFE_FIPS_CODECS`, which list the hash
-//! algorithms on the NIST FIPS approved lists.
+//! algorithms on the NIST FIPS approved lists. With the `pqc` feature
+//! enabled, the builder itself accepts only [`PQC_HASH_CODECS`], the 384-bit
+//! and 512-bit digests.
 //!
 //! ## Quick Start
 //!
 //! ### Computing a Hash
 //!
 //! ```rust
-//! # #[cfg(feature = "sha2")] {
+//! # #[cfg(all(feature = "sha2", not(feature = "pqc")))] {
 //! use multi_hash::Builder;
 //! use multi_codec::Codec;
 //! use multi_util::CodecInfo;
@@ -85,6 +87,7 @@
 //! ### Creating from Existing Hash
 //!
 //! ```rust
+//! # #[cfg(not(feature = "pqc"))] {
 //! use multi_hash::Builder;
 //! use multi_codec::Codec;
 //!
@@ -95,12 +98,13 @@
 //!     .with_hash(digest)
 //!     .try_build()
 //!     .unwrap();
+//! # }
 //! ```
 //!
 //! ### Encoding and Decoding
 //!
 //! ```rust
-//! # #[cfg(all(feature = "sha2", feature = "multiformats"))] {
+//! # #[cfg(all(feature = "sha2", feature = "multiformats", not(feature = "pqc")))] {
 //! use multi_hash::{Builder, Multihash};
 //! use multi_codec::Codec;
 //!
@@ -120,7 +124,7 @@
 //! ### Base Encoding
 //!
 //! ```rust
-//! # #[cfg(all(feature = "sha2", feature = "multiformats"))] {
+//! # #[cfg(all(feature = "sha2", feature = "multiformats", not(feature = "pqc")))] {
 //! use multi_hash::Builder;
 //! use multi_codec::Codec;
 //! use multi_base::Base;
@@ -172,6 +176,7 @@
 //! }
 //!
 //! // Handle missing hash data
+//! # #[cfg(not(feature = "pqc"))] {
 //! match Builder::new(Codec::Sha2256).unwrap().try_build() {
 //!     Ok(_) => println!("Success"),
 //!     Err(Error::MissingHash) => {
@@ -179,6 +184,7 @@
 //!     }
 //!     Err(e) => eprintln!("Other error: {}", e),
 //! }
+//! # }
 //!
 //! // A streamed extendable-output build needs an output length
 //! let mut builder = Builder::new(Codec::Shake256).unwrap();
@@ -197,7 +203,7 @@
 //! All types are `Send + Sync` and safe for concurrent use:
 //!
 //! ```rust
-//! # #[cfg(feature = "sha2")] {
+//! # #[cfg(all(feature = "sha2", not(feature = "pqc")))] {
 //! use std::sync::Arc;
 //! use std::thread;
 //! use multi_hash::Builder;
@@ -276,6 +282,14 @@
 //!   constants. They list the hash algorithms on the NIST FIPS approved
 //!   lists. `SAFE_FIPS_CODECS` omits SHA-1 and the 224-bit algorithms that
 //!   SP 800-131A restricts.
+//! - **`pqc`**: The post-quantum build profile. [`Builder::new`] accepts
+//!   only the codecs of [`PQC_HASH_CODECS`], the hash algorithms whose
+//!   digests are 384 or 512 bits, and rejects every other codec with
+//!   `Error::UnsupportedHash`. A `Blake3` or `Shake256` digest must be 48
+//!   or 64 octets: `try_build` rejects other lengths with
+//!   `Error::PqcDigestLength`. Decoding stays permissive: a multihash of
+//!   any codec, and the null multihash, still decode. The feature enables
+//!   no hash family by itself.
 //!
 //! To select hash families and one wire form, disable the defaults and list
 //! them:
@@ -300,7 +314,8 @@ pub use error::Error;
 /// Multihash type and functions
 pub mod mh;
 pub use mh::{
-    Builder, EncodedMultihash, HASH_CODECS, MAX_HASH_LENGTH, Multihash, SAFE_HASH_CODECS,
+    Builder, EncodedMultihash, HASH_CODECS, MAX_HASH_LENGTH, Multihash, PQC_HASH_CODECS,
+    SAFE_HASH_CODECS,
 };
 // the FIPS approved codec constants export only with the `fips` feature
 #[cfg(feature = "fips")]
@@ -316,7 +331,7 @@ pub mod serde;
 /// Commonly used items
 ///
 /// ```
-/// # #[cfg(feature = "sha2")] {
+/// # #[cfg(all(feature = "sha2", not(feature = "pqc")))] {
 /// use multi_hash::prelude::*;
 ///
 /// let mut builder = Builder::new(Codec::Sha2256).unwrap();

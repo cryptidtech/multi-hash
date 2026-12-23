@@ -18,6 +18,7 @@
     feature = "sha3",
     feature = "shake"
 ))]
+#![cfg(not(feature = "pqc"))]
 
 use multi_codec::Codec;
 use multi_hash::{Builder, FIPS_CODECS, HASH_CODECS, Multihash, SAFE_FIPS_CODECS};

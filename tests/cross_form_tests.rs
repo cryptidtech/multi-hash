@@ -13,6 +13,8 @@
 //! bytes are the multiformats bytes behind the two-byte schema version
 //! header. The tests pin that offset.
 
+#![cfg(not(feature = "pqc"))]
+
 use ::vbare::Bytes;
 use multi_codec::Codec;
 use multi_hash::prelude::*;

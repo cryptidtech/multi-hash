@@ -13,6 +13,7 @@
 //! the split of the wire forms: the pins are verbatim from the single-form
 //! implementation of multi-hash 4.
 #![cfg(all(feature = "blake2", feature = "sha2"))]
+#![cfg(not(feature = "pqc"))]
 
 use multi_codec::Codec;
 use multi_hash::{Builder, Multihash};

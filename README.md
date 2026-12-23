@@ -441,8 +441,11 @@ Each hash family is its own feature, and all of them are on by default:
 | `sha2` | `Sha2224`, `Sha2256`, `Sha2384`, `Sha2512`, `Sha2512224`, `Sha2512256` | `sha2` |
 | `sha3` | `Sha3224`, `Sha3256`, `Sha3384`, `Sha3512` | `sha3` |
 | `shake` | `Shake128`, `Shake256` (XOF) | `shake` |
+| `pqc` | `Blake2B384`, `Blake2B512`, `Sha2384`, `Sha2512`, `Sha3384`, `Sha3512`, `Blake3`, `Shake256` (48 and 64 octets) | — |
 
 A family feature is only needed to compute a digest. With `default-features = false` and no family enabled, the crate still provides the `Multihash` type, `Builder::with_hash` for digests computed elsewhere, and the codec lists and output-length checks. Streaming data with `Builder::update` into a codec whose family is off makes `try_build` return `Error::UnsupportedHash`.
+
+The `pqc` feature is the post-quantum build profile. With it on, `Builder::new` accepts a build only through the codecs of `PQC_HASH_CODECS`, the hash algorithms whose digests are 384 or 512 bits, and rejects every other codec with `Error::UnsupportedHash`. A `Blake3` or `Shake256` digest must be 48 or 64 octets; `try_build` rejects other lengths with `Error::PqcDigestLength`. Decoding stays permissive: a multihash of any codec, and the null multihash, still decode and re-encode. The feature enables no hash family by itself.
 
 The wire-form and gate features:
 

@@ -207,6 +207,51 @@ pub enum Error {
         max: usize,
     },
 
+    /// Digest length not allowed under the `pqc` profile
+    ///
+    /// The `pqc` feature allows only 384-bit and 512-bit digests: the
+    /// extendable-output codecs `Blake3` and `Shake256` build a digest of
+    /// 48 or 64 octets only, and the fixed-output codecs of
+    /// [`PQC_HASH_CODECS`](crate::PQC_HASH_CODECS) build their policy
+    /// lengths. This variant names the codec and the offending digest
+    /// length in bytes.
+    ///
+    /// # Context
+    ///
+    /// - `codec`: The XOF codec whose digest length the profile rejects
+    /// - `output_len`: The digest length in bytes that was requested or
+    ///   provided
+    ///
+    /// # Resolution
+    ///
+    /// Set `output_len` to 48 or 64 octets through `Builder::output_len()`,
+    /// or provide a digest of that length through `with_hash()`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use multi_hash::Error;
+    /// use multi_codec::Codec;
+    ///
+    /// let err = Error::pqc_digest_length(Codec::Blake3, 32);
+    /// assert!(matches!(
+    ///     err,
+    ///     Error::PqcDigestLength { output_len: 32, .. }
+    /// ));
+    /// ```
+    #[error(
+        "Digest length not allowed under the `pqc` profile: {codec:?}\n\
+             The {codec:?} digest is {output_len} bytes, but the `pqc` profile\n\
+             allows only 48 and 64 octet digests for this codec."
+    )]
+    PqcDigestLength {
+        /// the codec whose digest length the `pqc` profile rejects
+        codec: multi_codec::Codec,
+
+        /// the digest length in bytes that was requested or provided
+        output_len: usize,
+    },
+
     /// Hash computation failed
     ///
     /// An error occurred while computing the cryptographic hash.
@@ -315,6 +360,22 @@ impl Error {
         }
     }
 
+    /// Create a `PqcDigestLength` error
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use multi_hash::Error;
+    /// use multi_codec::Codec;
+    ///
+    /// let err = Error::pqc_digest_length(Codec::Shake256, 65);
+    /// assert!(matches!(err, Error::PqcDigestLength { .. }));
+    /// ```
+    #[must_use]
+    pub const fn pqc_digest_length(codec: multi_codec::Codec, output_len: usize) -> Self {
+        Self::PqcDigestLength { codec, output_len }
+    }
+
     /// Create a `HashComputeFailed` error
     ///
     /// # Examples
@@ -360,6 +421,7 @@ impl Error {
             Self::InvalidDigestLength { .. } => "InvalidDigestLength",
             Self::OutputLenRequired { .. } => "OutputLenRequired",
             Self::OutputLenInvalid { .. } => "OutputLenInvalid",
+            Self::PqcDigestLength { .. } => "PqcDigestLength",
             Self::HashComputeFailed { .. } => "HashComputeFailed",
         }
     }
@@ -402,6 +464,9 @@ impl Error {
                 max,
             } => format!(
                 "Invalid XOF output length for {codec:?}: {output_len} is outside the allowed range of 1 to {max}"
+            ),
+            Self::PqcDigestLength { codec, output_len } => format!(
+                "Digest length not allowed under the `pqc` profile for {codec:?}: {output_len} octets, 48 or 64 required"
             ),
             Self::HashComputeFailed { algorithm, message } => {
                 format!("Hash computation failed for {algorithm:?}: {message}")
@@ -472,6 +537,29 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains('0'));
         assert!(msg.contains("16777216"));
+        let context = err.context();
+        assert_ne!(context, "");
+        assert!(context.contains("Shake256") || context.contains("shake-256"));
+    }
+
+    #[test]
+    fn test_pqc_digest_length_error() {
+        let err = Error::pqc_digest_length(Codec::Blake3, 47);
+        assert_eq!(err.kind(), "PqcDigestLength");
+        assert!(matches!(
+            err,
+            Error::PqcDigestLength {
+                codec: Codec::Blake3,
+                output_len: 47
+            }
+        ));
+
+        let err = Error::pqc_digest_length(Codec::Shake256, 47);
+        let msg = err.to_string();
+        assert!(msg.contains("47"), "message: {msg}");
+        assert!(msg.contains("pqc"), "message: {msg}");
+
+        let err = Error::pqc_digest_length(Codec::Shake256, 47);
         let context = err.context();
         assert_ne!(context, "");
         assert!(context.contains("Shake256") || context.contains("shake-256"));

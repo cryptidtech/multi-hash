@@ -7,6 +7,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-22
+
+### Added
+
+- The `pqc` feature, the post-quantum build profile. `Builder::new` accepts a multihash build only through the codecs of the new `PQC_HASH_CODECS` constant — `Blake2B384`, `Blake2B512`, `Sha2384`, `Sha2512`, `Sha3384`, `Sha3512`, `Blake3`, and `Shake256`, the 384-bit and 512-bit digests — and rejects every other codec with `Error::UnsupportedHash`. The feature enables no hash family by itself.
+- Under `pqc`, a `Blake3` or `Shake256` digest must be 48 or 64 octets: `Builder::try_build` rejects other lengths with the new `Error::PqcDigestLength`, which names the codec and the offending length in bytes. Decoding stays permissive: a multihash of any codec, and the null multihash, still decode and re-encode without `pqc` checks.
+- The `tests/pqc_tests.rs` integration target behind `pqc`, which pins the list shape, the allow and reject rules, the 48 and 64 octet XOF lengths, and the permissive decode.
+
 ## [5.0.0] - 2026-12-21
 
 ### Added

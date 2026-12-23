@@ -1,6 +1,6 @@
 [package]
 name = "multi-hash"
-version = "5.0.0"
+version = "5.1.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Dave Grantham <dwg@linuxprogrammer.org>"]
@@ -59,6 +59,11 @@ blake2 = ["dep:blake2", "dep:digest", "dep:typenum"]
 blake3 = ["dep:blake3"]
 # expose the FIPS approved codec constants, FIPS_CODECS and SAFE_FIPS_CODECS
 fips = []
+# the post-quantum build profile: `Builder::new` accepts only the codecs of
+# `PQC_HASH_CODECS`, the hash algorithms whose digests are 384 or 512 bits,
+# and a `Blake3` or `Shake256` digest must be 48 or 64 octets. Decoding and
+# the serde forms stay permissive. It enables no algorithm feature.
+pqc = []
 md5 = ["dep:digest", "dep:md-5"]
 ripemd = ["dep:digest", "dep:ripemd"]
 sha1 = ["dep:digest", "dep:sha1"]
@@ -149,6 +154,11 @@ path = "tests/proptest_tests.rs"
 [[test]]
 name = "security_tests"
 path = "tests/security_tests.rs"
+
+[[test]]
+name = "pqc_tests"
+path = "tests/pqc_tests.rs"
+required-features = ["pqc", "blake2", "blake3", "sha2", "sha3", "shake"]
 
 [[test]]
 name = "xof_tests"
