@@ -265,12 +265,13 @@ fn output_policy(codec: Codec) -> Option<OutputPolicy> {
 
 /// check a digest against the codec's output policy
 ///
-/// Fixed-output codecs require the exact digest length. XOF codecs accept
-/// `1..=MAX_HASH_LENGTH` bytes.
-fn validate_digest_length(codec: Codec, hash: &[u8]) -> Result<(), Error> {
+/// The length check the builder and the decode paths share: fixed-output
+/// codecs require the exact policy length, the XOF codecs accept
+/// `1..=MAX_HASH_LENGTH` bytes, and a codec with no policy row accepts any
+/// digest.
+fn validate_policy_length(codec: Codec, actual: usize) -> Result<(), Error> {
     match output_policy(codec) {
         Some(OutputPolicy::Fixed(expected)) => {
-            let actual = hash.len();
             if actual == expected {
                 Ok(())
             } else {
@@ -278,17 +279,53 @@ fn validate_digest_length(codec: Codec, hash: &[u8]) -> Result<(), Error> {
             }
         }
         Some(OutputPolicy::Xof) => {
-            let actual = hash.len();
             if actual == 0 || actual > MAX_HASH_LENGTH {
                 Err(Error::output_len_invalid(codec, actual, MAX_HASH_LENGTH))
-            } else if !pqc_xof_length_allowed(codec, actual) {
-                Err(Error::pqc_digest_length(codec, actual))
             } else {
                 Ok(())
             }
         }
         None => Ok(()),
     }
+}
+
+/// check a digest against the codec's output policy, including the `pqc`
+/// profile's XOF narrowing
+///
+/// The builder runs this check before it produces a multihash. Fixed-output
+/// codecs require their exact policy length. The XOF codecs require
+/// `1..=MAX_HASH_LENGTH` bytes, and with the `pqc` feature a `Blake3` or
+/// `Shake256` digest must be 48 or 64 octets.
+fn validate_digest_length(codec: Codec, hash: &[u8]) -> Result<(), Error> {
+    validate_policy_length(codec, hash.len())?;
+    if matches!(output_policy(codec), Some(OutputPolicy::Xof))
+        && !pqc_xof_length_allowed(codec, hash.len())
+    {
+        return Err(Error::pqc_digest_length(codec, hash.len()));
+    }
+    Ok(())
+}
+
+/// the decode contract of one multihash body
+///
+/// Every decode path runs this check before it hands out a
+/// [`Multihash`]: the multiformats bytes, the bytes of the build's serde
+/// wire form, the sealed VBARE form, and the struct of the serde
+/// human-readable form. Every hash codec carries its output policy length:
+/// the fixed-output policies require their exact digest length, and the
+/// XOF codecs require `1..=MAX_HASH_LENGTH` bytes. The `Identity` codec
+/// carries no digest policy row.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidDigestLength` for a fixed-output codec whose
+/// digest does not match its policy length, and `Error::OutputLenInvalid`
+/// for an XOF digest outside `1..=MAX_HASH_LENGTH`.
+pub(crate) fn validate_decode(codec: Codec, hash: &[u8]) -> Result<(), Error> {
+    if codec == Codec::Identity {
+        return Ok(());
+    }
+    validate_policy_length(codec, hash.len())
 }
 
 /// the digest octet lengths the `pqc` profile allows for the XOF codecs
@@ -1778,18 +1815,6 @@ mod tests {
             debug_live.contains("Some(Sha2256(..))"),
             "live: {debug_live}"
         );
-    }
-
-    /// decode stays format-validity only: a digest of the wrong length still
-    /// decodes outside the builder
-    #[cfg(feature = "multiformats")]
-    #[test]
-    fn test_decode_ignores_digest_policy() {
-        let mut bytes = vec![0x12u8, 0x10];
-        bytes.extend_from_slice(&[0u8; 16]);
-        let mh = Multihash::try_from(bytes.as_ref()).unwrap();
-        assert_eq!(mh.codec(), Codec::Sha2256);
-        assert_eq!(mh.as_ref().len(), 16);
     }
 
     /// the codec constants list 25 supported and 10 safe codecs, the list

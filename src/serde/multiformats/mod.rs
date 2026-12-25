@@ -58,6 +58,7 @@ use multi_codec::Codec;
 use multi_trait::TryDecodeFrom;
 use multi_util::Varbytes;
 
+use crate::mh::validate_decode;
 use crate::{Error, Multihash};
 
 /// The multiformats bytes of `value`: the varint of the codec, then the
@@ -96,10 +97,12 @@ pub(crate) fn from_wire(bytes: &[u8]) -> Result<Multihash, multi_util::Error> {
             remaining: rest.len(),
         });
     }
-    Ok(Multihash {
-        codec,
-        hash: hash.to_inner(),
-    })
+    let hash = hash.to_inner();
+    // the decode contract: the digest carries the codec's output policy
+    // length. The serde byte form reports the text of the typed
+    // `InvalidDigestLength` rejection through the custom multi-util error.
+    validate_decode(codec, &hash).map_err(|error| multi_util::Error::Custom(error.to_string()))?;
+    Ok(Multihash { codec, hash })
 }
 
 /// Try to deserialize a multihash from the multiformats bytes at the start
@@ -132,6 +135,9 @@ impl<'a> TryDecodeFrom<'a> for Multihash {
         let (hash, ptr) = Varbytes::try_decode_from(ptr)?;
         // pull the inner Vec<u8> out of Varbytes
         let hash = hash.to_inner();
+        // the decode contract: the digest carries the codec's output policy
+        // length
+        validate_decode(codec, &hash)?;
         Ok((Self { codec, hash }, ptr))
     }
 }

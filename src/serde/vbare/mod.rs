@@ -59,6 +59,7 @@ use ::vbare::{Bytes, Encode};
 use multi_codec::Codec;
 
 use crate::Multihash;
+use crate::mh::validate_decode;
 
 /// The schema modules the build script writes into `OUT_DIR`, one module per
 /// schema folder and version.
@@ -139,8 +140,9 @@ pub(crate) fn from_wire(bytes: &[u8]) -> Result<Multihash, WireError> {
 ///
 /// Returns [`WireError`] when the bytes break the framing rules: a
 /// truncated input, trailing bytes, a varint that is not in its shortest
-/// form, a varint above 64 bits, an unsupported version, or a hashing codec
-/// code that the table does not know.
+/// form, a varint above 64 bits, an unsupported version, a hashing codec
+/// code that the table does not know, or a digest that does not match the
+/// codec's output policy length.
 fn open_sealed(bytes: &[u8]) -> Result<Multihash, WireError> {
     let body = MultihashVersioned::decode(Bytes::copy_from_slice(bytes))?;
     let codec = Codec::try_from(body.codec).map_err(|_| {
@@ -149,10 +151,15 @@ fn open_sealed(bytes: &[u8]) -> Result<Multihash, WireError> {
             body.codec
         )))
     })?;
-    Ok(Multihash {
-        codec,
-        hash: body.hash.to_vec(),
-    })
+    let hash = body.hash.to_vec();
+    // the decode contract: the digest carries the codec's output policy
+    // length
+    validate_decode(codec, &hash).map_err(|error| {
+        WireError::Decode(::vbare::DecodeError::conversion(anyhow::anyhow!(
+            "invalid multihash: {error}"
+        )))
+    })?;
+    Ok(Multihash { codec, hash })
 }
 
 impl VbareValue for Multihash {

@@ -490,22 +490,33 @@ fn test_with_hash_precedes_streamed_data_and_output_len() {
 }
 
 /// a multihash whose digest is shorter than the codec's output policy
-/// still decodes, in binary and through a multibase string: decode stays
-/// format-validity only
+/// rejects, in binary and through a multibase string: every decode path
+/// carries the output policy length check (MH-01)
 #[test]
 #[cfg(feature = "multiformats")]
-fn test_truncated_sha2_256_multihash_decodes() {
+fn test_truncated_sha2_256_multihash_rejects() {
     // sha2-256 (codec 0x12) with a declared digest length of 16 bytes
     let mut bytes = vec![0x12u8, 0x10];
     bytes.extend_from_slice(&[0u8; 16]);
 
-    let mh = Multihash::try_from(bytes.as_ref()).unwrap();
-    assert_eq!(mh.codec(), Codec::Sha2256);
-    assert_eq!(mh.as_ref().len(), 16);
+    let error = Multihash::try_from(bytes.as_ref()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::InvalidDigestLength {
+                algorithm: Codec::Sha2256,
+                expected: 32,
+                actual: 16
+            }
+        ),
+        "the truncated digest must reject, got {error:?}"
+    );
 
-    // `f` is the multibase prefix for base 16 lower
+    // `f` is the multibase prefix for base 16 lower; the string decode
+    // carries the same policy check and rejects without a value
     let s = format!("f{}", hex::encode(&bytes));
-    let decoded = EncodedMultihash::try_from(s.as_str()).unwrap();
-    assert_eq!(decoded.encoding(), Base::Base16Lower);
-    assert_eq!(decoded.to_inner(), mh);
+    assert!(
+        EncodedMultihash::try_from(s.as_str()).is_err(),
+        "the truncated multibase string must reject"
+    );
 }

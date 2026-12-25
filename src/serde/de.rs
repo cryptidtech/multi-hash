@@ -14,7 +14,7 @@ use serde::{
 };
 
 use super::wire;
-use crate::mh::{Multihash, SIGIL};
+use crate::mh::{Multihash, SIGIL, validate_decode};
 
 /// Deserialize instance of [`crate::Multihash`]: the struct of the codec
 /// name and the multibase digest from human-readable formats, the bytes of
@@ -71,6 +71,10 @@ impl<'de> Deserialize<'de> for Multihash {
                 }
                 let codec = codec.ok_or_else(|| Error::missing_field("codec"))?;
                 let hash = hash.ok_or_else(|| Error::missing_field("hash"))?;
+                // the decode contract: the digest carries the codec's
+                // output policy length
+                validate_decode(codec, &hash)
+                    .map_err(|error| Error::custom(format!("invalid multihash: {error}")))?;
                 Ok(Multihash { codec, hash })
             }
         }

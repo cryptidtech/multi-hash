@@ -173,3 +173,28 @@ fn test_safe_hash_codecs_functional() {
         }
     }
 }
+
+/// every decode path rejects a digest whose length does not match the
+/// codec's output policy, and carries the rejection `InvalidDigestLength`
+/// (MH-01)
+#[cfg(all(feature = "multiformats", feature = "serde"))]
+#[test]
+fn test_decode_rejects_digest_length_mismatch() {
+    // sha2-256 carries a 32-octet digest; 16 octets frame well but match
+    // no policy row
+    let mut bytes = vec![0x12u8, 0x10];
+    bytes.extend_from_slice(&[0u8; 16]);
+    let error = Multihash::try_from(bytes.as_ref()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::InvalidDigestLength {
+                algorithm: Codec::Sha2256,
+                expected: 32,
+                actual: 16
+            }
+        ),
+        "the decode of a mismatched sha2-256 digest must reject with \
+         InvalidDigestLength, got {error:?}"
+    );
+}
