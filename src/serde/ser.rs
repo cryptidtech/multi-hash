@@ -29,8 +29,18 @@ impl ser::Serialize for Multihash {
             )?;
             ss.end()
         } else {
-            let bytes = wire::to_wire(self).map_err(|e| ser::Error::custom(e.to_string()))?;
-            serializer.serialize_bytes(bytes.as_slice())
+            #[cfg(feature = "vbare")]
+            {
+                let bytes = wire::to_wire(self).map_err(|e| ser::Error::custom(e.to_string()))?;
+                serializer.serialize_bytes(bytes.as_slice())
+            }
+            #[cfg(not(feature = "vbare"))]
+            {
+                // the varint of the codec and the length-prefixed digest
+                // cannot fail to encode, so the multiformats byte form is
+                // infallible
+                serializer.serialize_bytes(&wire::to_wire(self))
+            }
         }
     }
 }

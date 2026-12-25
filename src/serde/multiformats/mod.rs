@@ -55,7 +55,7 @@
 //! ```
 
 use multi_codec::Codec;
-use multi_trait::{EncodeInto, TryDecodeFrom};
+use multi_trait::TryDecodeFrom;
 use multi_util::Varbytes;
 
 use crate::{Error, Multihash};
@@ -64,14 +64,11 @@ use crate::{Error, Multihash};
 /// varint digest length, then the digest bytes, exactly as the binary serde
 /// form writes them
 ///
-/// # Errors
-///
 /// The varint of the codec and the length-prefixed digest cannot fail to
-/// encode, so the form returns the bytes: the error arm mirrors the wire
-/// form contract of the sealed form's `to_wire`.
+/// encode, so the form is infallible.
 #[cfg(feature = "serde")]
-pub(crate) fn to_wire(value: &Multihash) -> Result<Vec<u8>, multi_util::Error> {
-    Ok(Vec::from(value))
+pub(crate) fn to_wire(value: &Multihash) -> Vec<u8> {
+    Vec::from(value)
 }
 
 /// The multihash of one multiformats byte string, exactly as the binary
