@@ -14,7 +14,45 @@ use serde::{
 };
 
 use super::wire;
-use crate::mh::{Multihash, SIGIL, validate_decode};
+use crate::mh::{MAX_HASH_LENGTH, Multihash, SIGIL, validate_decode};
+
+/// the largest serialized multihash the binary sequence form collects
+///
+/// A multiformats frame carries at most a 16 MiB digest
+/// ([`MAX_HASH_LENGTH`]), and the framing of a codec varint plus the
+/// digest length varint adds at most 20 bytes. A seq sink above this cap
+/// cannot be one multihash, so the visitor declines to collect it.
+const MAX_SEQ_BYTES: usize = MAX_HASH_LENGTH + 20;
+
+/// the wire bytes of a binary seq sink, collected under the
+/// [`MAX_SEQ_BYTES`] bound (MH-06)
+///
+/// A claimed upper bound above the cap rejects before any byte collects,
+/// and the collected bytes count against the cap element by element.
+fn seq_wire_bytes<'de, S>(seq: &mut S) -> Result<Vec<u8>, S::Error>
+where
+    S: SeqAccess<'de>,
+{
+    if let Some(hint) = seq.size_hint()
+        && hint > MAX_SEQ_BYTES
+    {
+        return Err(Error::custom(format!(
+            "the serialized multihash claims {hint} bytes, \
+             which exceeds the maximum of {MAX_SEQ_BYTES} bytes"
+        )));
+    }
+    let mut v = Vec::new();
+    while let Some(b) = seq.next_element()? {
+        if v.len() + 1 > MAX_SEQ_BYTES {
+            return Err(Error::custom(format!(
+                "the serialized multihash stream exceeds the \
+                 maximum of {MAX_SEQ_BYTES} bytes"
+            )));
+        }
+        v.push(b);
+    }
+    Ok(v)
+}
 
 /// Deserialize instance of [`crate::Multihash`]: the struct of the codec
 /// name and the multibase digest from human-readable formats, the bytes of
@@ -126,11 +164,8 @@ impl<'de> Deserialize<'de> for Multihash {
             where
                 S: SeqAccess<'de>,
             {
-                let mut v = Vec::new();
-                while let Some(b) = seq.next_element()? {
-                    v.push(b);
-                }
-                wire::from_wire(v.as_slice()).map_err(|e| Error::custom(e.to_string()))
+                let v = seq_wire_bytes(&mut seq)?;
+                wire::from_wire(&v).map_err(|e| Error::custom(e.to_string()))
             }
         }
 

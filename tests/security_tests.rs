@@ -246,6 +246,129 @@ fn test_decode_rejects_identity_over_cap() {
     );
 }
 
+/// the binary serde sequence sink rejects a claimed sequence above its
+/// bound before it collects anything (MH-06)
+#[cfg(feature = "serde")]
+mod flood {
+    use serde::de::{DeserializeSeed, SeqAccess, Visitor};
+    use serde::{Deserializer, forward_to_deserialize_any};
+
+    /// a deserializer that hands the seed's visitor a `0u8` value
+    struct ZeroU8;
+
+    impl<'de> Deserializer<'de> for ZeroU8 {
+        type Error = serde::de::value::Error;
+
+        fn deserialize_any<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+        where
+            V: Visitor<'de>,
+        {
+            visitor.visit_u8(0)
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str
+            string bytes byte_buf option unit unit_struct newtype_struct
+            seq map tuple tuple_struct struct enum identifier ignored_any
+        }
+    }
+
+    /// a deserializer that feeds a sequence of zero bytes: `claimed` drives
+    /// the size hint the sink consults before it collects, `remaining`
+    /// drives the elements it pulls one by one
+    pub struct FloodSeq {
+        claimed: usize,
+        remaining: usize,
+    }
+
+    impl FloodSeq {
+        pub fn new(claimed: usize, remaining: usize) -> Self {
+            Self { claimed, remaining }
+        }
+    }
+
+    impl<'de> Deserializer<'de> for FloodSeq {
+        type Error = serde::de::value::Error;
+
+        fn deserialize_any<V>(self, visitor: V) -> Result<V::Value, Self::Error>
+        where
+            V: Visitor<'de>,
+        {
+            visitor.visit_seq(self)
+        }
+
+        fn is_human_readable(&self) -> bool {
+            false
+        }
+
+        forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq map tuple
+            tuple_struct struct enum identifier ignored_any
+        }
+    }
+
+    impl<'de> SeqAccess<'de> for FloodSeq {
+        type Error = serde::de::value::Error;
+
+        fn size_hint(&self) -> Option<usize> {
+            Some(self.claimed)
+        }
+
+        fn next_element_seed<T>(&mut self, seed: T) -> Result<Option<T::Value>, Self::Error>
+        where
+            T: DeserializeSeed<'de>,
+        {
+            if self.remaining == 0 {
+                return Ok(None);
+            }
+            self.remaining -= 1;
+            seed.deserialize(ZeroU8).map(Some)
+        }
+    }
+}
+
+/// the binary serde sequence sink rejects a claimed sequence above its
+/// bound before it collects anything (MH-06)
+#[cfg(feature = "serde")]
+#[test]
+fn test_visit_seq_bounded_claim() {
+    use serde::Deserialize;
+
+    // the claimed upper bound alone rejects, before any byte collects
+    let claimed = multi_hash::MAX_HASH_LENGTH + 30;
+    let result = Multihash::deserialize(flood::FloodSeq::new(claimed, 4));
+    let error = match result {
+        Err(error) => error,
+        Ok(value) => panic!("a claimed sequence above the bound must reject: {value:?}"),
+    };
+    assert!(
+        error.to_string().contains("exceeds the maximum"),
+        "the bounded sink must reject with its bound, got {error}"
+    );
+}
+
+/// the binary serde sequence sink rejects an actual stream that grows past
+/// its bound byte by byte (MH-06)
+#[cfg(feature = "serde")]
+#[test]
+fn test_visit_seq_bounded_stream() {
+    use serde::Deserialize;
+
+    // 16 MiB of digest bound, plus the framing headroom the fix defines,
+    // plus one byte: the collection stops at, not past, the bound
+    let remaining = multi_hash::MAX_HASH_LENGTH + 21;
+    let result = Multihash::deserialize(flood::FloodSeq::new(remaining, remaining));
+    let error = match result {
+        Err(error) => error,
+        Ok(value) => panic!("a stream above the bound must reject: {value:?}"),
+    };
+    assert!(
+        error.to_string().contains("exceeds the maximum"),
+        "the bounded sink must reject with its bound, got {error}"
+    );
+}
+
 /// the `TryFrom` form rejects bytes behind one multihash instead of
 /// discarding them (MH-04)
 #[cfg(all(feature = "multiformats", feature = "serde"))]
