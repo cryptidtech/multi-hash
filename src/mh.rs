@@ -43,6 +43,24 @@ use typenum::consts::{U28, U32, U48, U64};
 /// ```
 pub const MAX_HASH_LENGTH: usize = 16 * 1024 * 1024;
 
+/// the maximum multihash digest length of the `Identity` codec in bytes
+///
+/// The `Identity` codec carries the input data itself, so its digests can
+/// be any length below the `Varbytes` decode cap that `multi-util`
+/// enforces. The decode paths and the builder cap it at 64 bytes: identity
+/// payloads that large are outside the multihash use of carrying a short
+/// inline marker, and a cap keeps the wire form bounded near the digest
+/// lengths of the hashing codecs.
+///
+/// # Examples
+///
+/// ```
+/// use multi_hash::MAX_IDENTITY_LEN;
+///
+/// assert_eq!(MAX_IDENTITY_LEN, 64);
+/// ```
+pub const MAX_IDENTITY_LEN: usize = 64;
+
 /// the hash codecs currently supported
 ///
 /// `Shake128` and `Shake256` end the list. The XOF codecs `Blake3`,
@@ -311,19 +329,37 @@ fn validate_digest_length(codec: Codec, hash: &[u8]) -> Result<(), Error> {
 /// Every decode path runs this check before it hands out a
 /// [`Multihash`]: the multiformats bytes, the bytes of the build's serde
 /// wire form, the sealed VBARE form, and the struct of the serde
-/// human-readable form. Every hash codec carries its output policy length:
-/// the fixed-output policies require their exact digest length, and the
-/// XOF codecs require `1..=MAX_HASH_LENGTH` bytes. The `Identity` codec
-/// carries no digest policy row.
+/// human-readable form. The decode paths carry the hashing codecs and the
+/// `Identity` codec only: a known codec that hashes nothing rejects with
+/// `Error::UnsupportedHash`, and every hash codec carries its output
+/// policy length — the fixed-output policies require their exact digest
+/// length, and the XOF codecs require `1..=MAX_HASH_LENGTH` bytes. The
+/// `Identity` codec carries no digest policy and caps at
+/// [`MAX_IDENTITY_LEN`].
 ///
 /// # Errors
 ///
-/// Returns `Error::InvalidDigestLength` for a fixed-output codec whose
-/// digest does not match its policy length, and `Error::OutputLenInvalid`
-/// for an XOF digest outside `1..=MAX_HASH_LENGTH`.
+/// Returns `Error::UnsupportedHash` for a codec that hashes nothing,
+/// `Error::InvalidDigestLength` for a fixed-output codec whose digest does
+/// not match its policy length or an `Identity` digest above
+/// `MAX_IDENTITY_LEN`, and `Error::OutputLenInvalid` for an XOF digest
+/// outside `1..=MAX_HASH_LENGTH`.
 pub(crate) fn validate_decode(codec: Codec, hash: &[u8]) -> Result<(), Error> {
     if codec == Codec::Identity {
+        let actual = hash.len();
+        if actual > MAX_IDENTITY_LEN {
+            return Err(Error::invalid_digest_length(
+                codec,
+                MAX_IDENTITY_LEN,
+                actual,
+            ));
+        }
         return Ok(());
+    }
+    // the decode paths carry hashing codecs and the identity marker only:
+    // a known codec that hashes nothing carries no output policy row
+    if output_policy(codec).is_none() {
+        return Err(Error::unsupported_hash(codec));
     }
     validate_policy_length(codec, hash.len())
 }

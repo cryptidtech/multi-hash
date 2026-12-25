@@ -198,3 +198,50 @@ fn test_decode_rejects_digest_length_mismatch() {
          InvalidDigestLength, got {error:?}"
     );
 }
+
+/// the decode paths reject a known codec that is not a hashing codec
+/// (MH-02)
+#[cfg(all(feature = "multiformats", feature = "serde"))]
+#[test]
+fn test_decode_rejects_non_hash_codec() {
+    // raw is 0x55: a known multicodec that hashes nothing, so it carries
+    // no OUTPUT_POLICIES row
+    let mut bytes = vec![0x55u8, 0x04];
+    bytes.extend_from_slice(&[0u8; 4]);
+    let error = Multihash::try_from(bytes.as_ref()).unwrap_err();
+    assert!(
+        matches!(error, Error::UnsupportedHash { .. }),
+        "the decode of a non-hash codec must reject, got {error:?}"
+    );
+}
+
+/// the identity codec decodes only through the digest cap the crate names
+/// `MAX_IDENTITY_LEN`: 64 octets decode, 65 reject (MH-02)
+#[cfg(all(feature = "multiformats", feature = "serde"))]
+#[test]
+fn test_decode_rejects_identity_over_cap() {
+    // the cap edge: a 64-octet identity digest decodes
+    let mut cap = vec![0x00u8, 64];
+    cap.extend_from_slice(&[7u8; 64]);
+    assert!(
+        Multihash::try_from(cap.as_ref()).is_ok(),
+        "a 64-octet identity digest must decode"
+    );
+
+    // one octet above the cap rejects
+    let mut over = vec![0x00u8, 65];
+    over.extend_from_slice(&[7u8; 65]);
+    let error = Multihash::try_from(over.as_ref()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::InvalidDigestLength {
+                algorithm: Codec::Identity,
+                expected: 64,
+                actual: 65
+            }
+        ),
+        "the decode of a 65-octet identity digest must reject with \
+         InvalidDigestLength, got {error:?}"
+    );
+}

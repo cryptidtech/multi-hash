@@ -314,8 +314,8 @@ pub use error::Error;
 /// Multihash type and functions
 pub mod mh;
 pub use mh::{
-    Builder, EncodedMultihash, HASH_CODECS, MAX_HASH_LENGTH, Multihash, PQC_HASH_CODECS,
-    SAFE_HASH_CODECS,
+    Builder, EncodedMultihash, HASH_CODECS, MAX_HASH_LENGTH, MAX_IDENTITY_LEN, Multihash,
+    PQC_HASH_CODECS, SAFE_HASH_CODECS,
 };
 // the FIPS approved codec constants export only with the `fips` feature
 #[cfg(feature = "fips")]
