@@ -245,3 +245,21 @@ fn test_decode_rejects_identity_over_cap() {
          InvalidDigestLength, got {error:?}"
     );
 }
+
+/// the `TryFrom` form rejects bytes behind one multihash instead of
+/// discarding them (MH-04)
+#[cfg(all(feature = "multiformats", feature = "serde"))]
+#[test]
+fn test_try_from_rejects_trailing_bytes() {
+    let mut bytes = vec![0x12u8, 0x20];
+    bytes.extend_from_slice(&[0u8; 32]);
+    bytes.push(0xff);
+    let error = Multihash::try_from(bytes.as_ref()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::Multiutil(multi_util::Error::TrailingData { .. })
+        ),
+        "the TryFrom form must reject trailing bytes, got {error:?}"
+    );
+}
