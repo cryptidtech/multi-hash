@@ -7,6 +7,70 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-25
+
+### Security
+
+The release consumes the family releases — multi-base 2.0, multi-codec 5.0,
+multi-trait 2.0 (also the dev-dependency), and multi-util 4.0 — and narrows
+the accepted decode and build inputs as the audit findings require. The
+crate releases as 6.0.0.
+
+- MH-01: every decode path (the multiformats bytes, the multibase strings,
+  the sealed VBARE envelope, and the serde forms) validates the digest
+  length against the codec's output policy. A truncated digest, an
+  over-length digest, or an XOF digest outside `1..=MAX_HASH_LENGTH`
+  rejects with `Error::InvalidDigestLength` instead of decoding.
+- MH-02: decode accepts only hashing codecs and the identity marker. Any
+  other codec value rejects with `Error::UnsupportedHash`, and the
+  identity digest is capped at the new `MAX_IDENTITY_LEN` of 64 bytes.
+- MH-04: `TryFrom<&[u8]>` consumes the whole slice. Bytes behind one
+  multihash reject with `multi_util::Error::TrailingData` instead of
+  being discarded.
+- MH-06: the binary serde sequence form bounds the seq sink at
+  `MAX_SEQ_BYTES` (the 16 MiB digest cap plus the framing bytes). A
+  claimed size hint above the bound rejects before one byte collects,
+  and the collection checks the bound element by element.
+- MH-07: the builder takes one hash source. A build that carries streamed
+  data and a `with_hash` digest rejects with the new
+  `Error::ConflictingHash` instead of silently preferring the explicit
+  digest.
+- MH-03, MH-05: the new `Multihash::verify` recomputes the digest of the
+  data through the codec's output policy, gates the work behind a caller
+  policy of codecs, and compares the recomputed digest against the
+  recorded one in constant time. The new `Multihash::is_allowed` answers
+  whether the recorded codec sits inside the default policy of the build
+  profile (`pqc` wins over `fips`, then the safe list). The docs name
+  `ct_eq` and `verify` as the security comparison of the crate; the
+  derived `PartialEq` fits equality plumbing only.
+- MH-08: `SECURITY.md` drops the claims the tests did not back. The DoS
+  bullet now states the two-cap decode bound, the input-validation bullet
+  states the decode contract above, a Test Coverage section names the
+  suites CI runs, and the supported versions are 6.0.x. The `fips` and
+  `fips,pqc` suites run in CI through the two new test jobs.
+- The `multi-trait` dependency moved to 2.0.0, which carries MT-01 (the
+  bool wire rule accepts only the canonical 0 and 1) and XC-03 (the
+  varuint 9-octet maximum is enforced on every decode path) from the
+  Tier 0 release. For this crate the varuint cap tightens the accepted
+  inputs of the codec and length varint parses.
+- XC-01: every CI job on the self-hosted runners now carries the fork-PR
+  guard, so a forked pull request never executes code on the self-hosted
+  pool.
+- XC-02: every workflow runs under a top-level `permissions:
+  contents: read`, every `uses:` is pinned to a full commit SHA, and
+  Dependabot watches the `github-actions` ecosystem so the pins stay
+  current.
+- XC-04, XC-10: CI installs `cargo-audit --locked --version 0.23.0`
+  instead of the first cached binary it finds, and the new committed
+  `deny.toml` gates the lock file on every run (`cargo deny check
+  advisories bans sources`).
+- XC-07: the audit runs on a weekly schedule even with no pushes
+  (`.github/workflows/audit.yml`) instead of only after builds.
+- XC-06: the new `fuzz/` crate carries the `multihash_decode` target of
+  the wire decode surface (`TryFrom<&[u8]>` and the multiformats wire
+  form), linted and smoked on the CI schedule
+  (`.github/workflows/fuzz.yml`, 60 s per target on the macOS runner).
+
 ## [5.1.0] - 2026-12-22
 
 ### Added

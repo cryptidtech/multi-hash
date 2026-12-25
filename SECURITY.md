@@ -1,5 +1,12 @@
 # Security Policy
 
+## Supported Versions
+
+| Version | Supported |
+| ------- | --------- |
+| 6.0.x   | :white_check_mark: |
+| < 6.0   | :x: |
+
 ## Overview
 
 The `multi-hash` crate gives self-describing cryptographic hash digests. It follows the [Multihash](https://github.com/multiformats/multihash) specification. This document describes the security properties of the crate.
@@ -13,16 +20,18 @@ The crate is std-only. The hash path holds each hasher as a concrete type in a p
 ### Memory Safety
 
 - No unsafe code. `#![deny(unsafe_code)]` is set at the crate root.
-- Input validation. All decode paths check lengths and codec identifiers before they allocate.
+- Input validation. Every decode path — the multiformats bytes, the multibase strings, the sealed VBARE envelope, and the serde forms — checks the codec identifier and the trailing bytes before it builds the digest. A decode accepts only hashing codecs, and the identity marker, and the identity digest is capped at 64 bytes (`MAX_IDENTITY_LEN`).
 - Builder validation. The builder checks an XOF output length against `1..=MAX_HASH_LENGTH` (16 MiB) before it allocates or squeezes. A missing length for streamed data returns `Error::OutputLenRequired`. A length of 0 or above `MAX_HASH_LENGTH` returns `Error::OutputLenInvalid`.
-- Digest validation. `try_build` validates the digest against the codec output policy at build time. A fixed-output codec requires its exact policy length.
-- DoS protection. The `Varbytes` decode path sets the hash digest length. It enforces a decoded-size cap (16 MiB) and buffer-length checks. This mitigates CWE-400 and CWE-125.
+- Digest validation. `try_build` validates the digest against the codec output policy at build time. A fixed-output codec requires its exact policy length. The builder takes one hash source: a build that carries streamed data and an explicit `with_hash` digest rejects with `Error::ConflictingHash`.
+- DoS protection. The decode cost is capped before collection. The digest length carries the 16 MiB decoded-size cap and buffer-length checks. The binary serde sequence form declines a seq sink above `MAX_SEQ_BYTES` (the 16 MiB digest cap plus the framing bytes), both on the claimed size hint and element by element. This mitigates CWE-400 and CWE-125.
 
 ### Constant-Time Comparison
 
 `Multihash` derives `PartialEq`. The derived `PartialEq` uses a short-circuiting byte comparison. It is not constant-time. Do not use it for timing-sensitive comparisons, such as verification of a hash from an untrusted party.
 
 The crate gives `impl subtle::ConstantTimeEq for Multihash`. It compares the `codec`, the hash length, and the hash bytes in constant time. Use `mh.ct_eq(&other)` when timing leaks are a risk.
+
+The security comparison of the crate is `Multihash::verify` for data, and `ct_eq` for whole records. `Multihash::verify(data, policy)` recomputes the digest of `data` through the codec's output policy, gates the work behind the caller policy of codecs, and compares the recomputed digest against the recorded one with `ct_eq`. `Multihash::is_allowed` answers whether the recorded codec sits inside the default policy of the build profile (`pqc`, `fips`, or the safe list). Use the derived `PartialEq` only where no timing risk exists.
 
 ### Supported Algorithms
 
@@ -33,6 +42,12 @@ The sponge capacity fixes the security strength of an XOF. The chosen output len
 The legacy algorithms (SHA1, MD5, RIPEMD) are for compatibility only. Do not use them in new cryptographic constructions.
 
 With the `fips` feature, the crate exports `FIPS_CODECS` (13 codecs) and `SAFE_FIPS_CODECS` (8 codecs). They list the NIST FIPS approved hash algorithms. BLAKE2, BLAKE3, MD5, and RIPEMD are not FIPS approved. SHA-1 is verification-only under NIST SP 800-131A Rev. 2. The SP 800-131A Rev. 3 draft deprecates SHA-1 and the 224-bit hashes through 2030 and disallows them after 2030. `SAFE_FIPS_CODECS` omits SHA-1 and the restricted 224-bit algorithms, and it also omits SHA-512/256, for the same reason as `SAFE_HASH_CODECS`.
+
+With the `pqc` feature, the build profile allows only the codes of `PQC_HASH_CODECS` (8 codecs), the 384-bit and 512-bit digests. `Multihash::is_allowed` answers against this profile list first, then the `fips` list, then the safe list.
+
+## Test Coverage
+
+The continuous integration runs the full suite on the three feature sets of `.github/workflows/rust.yml` (`multiformats`, `serde` and `vbare`, and the both-forms build), and on the `fips` and `fips,pqc` profile jobs. The `fuzz/` crate carries the `multihash_decode` target of the wire decode surface, and the audit workflow runs the pinned `cargo-audit` and `cargo-deny` checks on schedule. The profile claims of this document are backed by the tests that run in CI.
 
 ## Reporting Vulnerabilities
 
