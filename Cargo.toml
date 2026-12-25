@@ -1,6 +1,6 @@
 [package]
 name = "multi-hash"
-version = "5.1.0"
+version = "6.0.0"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Dave Grantham <dwg@linuxprogrammer.org>"]
@@ -83,10 +83,10 @@ blake3 = { version = "1.8", features = ["traits-preview", "zeroize"], optional =
 digest = { version = "0.11", features = ["alloc"], optional = true }
 hex = "0.4"
 md-5 = { version = "0.11", optional = true }
-multi-base = { version = "1.1", default-features = false }
-multi-codec = { version = "4.1", default-features = false }
-multi-trait = { version = "1.1", default-features = false }
-multi-util = { version = "3.0", default-features = false }
+multi-base = { version = "2.0", default-features = false }
+multi-codec = { version = "5", default-features = false }
+multi-trait = { version = "2.0", default-features = false }
+multi-util = { version = "4", default-features = false }
 ripemd = { version = "0.2", optional = true }
 serde = { version = "1.0", default-features = false, features = ["alloc", "derive"], optional = true }
 sha1 = { version = "0.11", optional = true }
@@ -103,7 +103,7 @@ vbare = { version = "0.2", optional = true }
 ciborium = "0.2"
 criterion = { version = "0.8", features = ["html_reports"] }
 hex = "0.4"
-multi-trait = { version = "1.1", default-features = false }
+multi-trait = { version = "2.0", default-features = false }
 postcard = { version = "1", features = ["use-std"] }
 proptest = "1.11"
 serde_bare = "0.5"
@@ -142,6 +142,7 @@ path = "tests/edge_case_tests.rs"
 [[test]]
 name = "fips_tests"
 path = "tests/fips_tests.rs"
+required-features = ["fips", "blake2", "blake3", "md5", "ripemd", "sha1", "sha2", "sha3", "shake"]
 
 [[test]]
 name = "integration_tests"
@@ -154,6 +155,11 @@ path = "tests/proptest_tests.rs"
 [[test]]
 name = "security_tests"
 path = "tests/security_tests.rs"
+
+[[test]]
+name = "verify_tests"
+path = "tests/verify_tests.rs"
+required-features = ["sha2"]
 
 [[test]]
 name = "pqc_tests"

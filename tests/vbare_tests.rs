@@ -30,7 +30,7 @@ fn test_sha2_256_sealed_bytes() {
     // the multihash of `multihash`: the varint `12` of the codec, the
     // varint `20` of the digest length, and the 32 digest bytes
     let mh = streamed(Codec::Sha2256, b"multihash");
-    let sealed = mh.seal();
+    let sealed = mh.seal().unwrap();
     assert_eq!(sealed[..2], [0x01, 0x00]);
     assert_eq!(sealed[2], 0x12);
     assert_eq!(sealed[3], 0x20);
@@ -41,7 +41,7 @@ fn test_sha2_256_sealed_bytes() {
 fn test_null_sealed_bytes() {
     // The schema version of two bytes, then the BARE body of the null
     // multihash: the varint of the identity codec, then the empty `data`
-    let sealed = Multihash::null().seal();
+    let sealed = Multihash::null().seal().unwrap();
     assert_eq!(sealed, [0x01, 0x00, 0x00, 0x00]);
 }
 
@@ -50,7 +50,7 @@ fn test_sha2_512_sealed_bytes() {
     // A longer digest length changes the length varint: sha2-512 of
     // `multihash` has a 64-byte digest, whose length varint stays one byte
     let mh = streamed(Codec::Sha2512, b"multihash");
-    let sealed = mh.seal();
+    let sealed = mh.seal().unwrap();
     assert_eq!(sealed[..2], [0x01, 0x00]);
     assert_eq!(sealed[2], 0x13); // sha2-512 is code 0x13
     assert_eq!(sealed[3], 0x40); // 64 digest bytes
@@ -67,14 +67,14 @@ fn test_envelope_gives_the_sealed_bytes() {
         hash: Bytes::copy_from_slice(mh.as_ref()),
     };
     let sealed = MultihashVersioned::seal_to_vec(&body, SCHEMA_VERSION).unwrap();
-    assert_eq!(sealed, mh.seal());
+    assert_eq!(sealed, mh.seal().unwrap());
 }
 
 #[test]
 fn test_envelope_decodes_the_sealed_bytes() {
     let mh = streamed(Codec::Sha2256, b"multihash");
     // `decode` returns the latest body: the generated `Multihash` message
-    let body = MultihashVersioned::decode(Bytes::copy_from_slice(&mh.seal())).unwrap();
+    let body = MultihashVersioned::decode(Bytes::copy_from_slice(&mh.seal().unwrap())).unwrap();
     assert_eq!(body.codec, u64::from(Codec::Sha2256));
     assert_eq!(body.hash.as_ref(), mh.as_ref());
 }
@@ -82,7 +82,7 @@ fn test_envelope_decodes_the_sealed_bytes() {
 #[test]
 fn test_envelope_views_the_sealed_bytes_in_place() {
     let mh = streamed(Codec::Sha2256, b"multihash");
-    let view = MultihashVersioned::open(Bytes::copy_from_slice(&mh.seal())).unwrap();
+    let view = MultihashVersioned::open(Bytes::copy_from_slice(&mh.seal().unwrap())).unwrap();
     let body = view.get();
     assert_eq!(body.codec(), u64::from(Codec::Sha2256));
     assert_eq!(body.hash(), mh.as_ref());
@@ -108,13 +108,13 @@ fn test_generated_module_carries_the_schema_type() {
 #[test]
 fn test_sha2_256_seal_open_round_trip() {
     let mh = streamed(Codec::Sha2256, b"multihash");
-    assert_eq!(Multihash::open(&mh.seal()).unwrap(), mh);
+    assert_eq!(Multihash::open(&mh.seal().unwrap()).unwrap(), mh);
 }
 
 #[test]
 fn test_null_seal_open_round_trip() {
     let mh = Multihash::null();
-    assert_eq!(Multihash::open(&mh.seal()).unwrap(), mh);
+    assert_eq!(Multihash::open(&mh.seal().unwrap()).unwrap(), mh);
 }
 
 #[test]
@@ -141,7 +141,11 @@ fn test_seal_open_round_trip_all_lengths() {
             .with_hash(vec![0xA5u8; expected])
             .try_build()
             .unwrap();
-        assert_eq!(Multihash::open(&mh.seal()).unwrap(), mh, "{codec:?}");
+        assert_eq!(
+            Multihash::open(&mh.seal().unwrap()).unwrap(),
+            mh,
+            "{codec:?}"
+        );
     }
 }
 
@@ -154,7 +158,7 @@ fn test_with_hash_seal_open_round_trip() {
         .with_hash(vec![0x5Au8; 32])
         .try_build()
         .unwrap();
-    assert_eq!(Multihash::open(&mh.seal()).unwrap(), mh);
+    assert_eq!(Multihash::open(&mh.seal().unwrap()).unwrap(), mh);
 }
 
 // the rejection rules of the sealed framing
@@ -167,18 +171,18 @@ fn test_rejects_a_truncated_header() {
 
 #[test]
 fn test_rejects_an_unknown_version() {
-    let mut sealed = Multihash::null().seal();
+    let mut sealed = Multihash::null().seal().unwrap();
     sealed[0] = 0x02;
     assert!(Multihash::open(&sealed).is_err());
     // version zero is not a version
-    let mut sealed = Multihash::null().seal();
+    let mut sealed = Multihash::null().seal().unwrap();
     sealed[0] = 0x00;
     assert!(Multihash::open(&sealed).is_err());
 }
 
 #[test]
 fn test_rejects_trailing_bytes_behind_the_body() {
-    let mut sealed = Multihash::null().seal();
+    let mut sealed = Multihash::null().seal().unwrap();
     sealed.push(0xFF);
     assert!(Multihash::open(&sealed).is_err());
 }
@@ -203,7 +207,7 @@ fn test_rejects_a_varint_above_64_bits() {
 fn test_rejects_a_digest_longer_than_the_input() {
     // The BARE `data` claims 32 digest bytes, but the body stops early
     let mh = streamed(Codec::Sha2256, b"multihash");
-    let sealed = mh.seal();
+    let sealed = mh.seal().unwrap();
     assert!(Multihash::open(&sealed[..sealed.len() - 1]).is_err());
 }
 

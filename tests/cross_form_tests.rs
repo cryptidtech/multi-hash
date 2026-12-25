@@ -38,7 +38,7 @@ fn both_forms_round_trip_in_one_build() {
         assert_eq!(remaining, b"");
 
         // the sealed form keeps its bytes and only its bytes
-        let sealed = mh.seal();
+        let sealed = mh.seal().unwrap();
         assert_eq!(Multihash::open(&sealed).unwrap(), mh);
     }
 }
@@ -50,7 +50,7 @@ fn the_sealed_body_is_the_multiformats_bytes() {
     // the `data` of the digest
     for mh in [Multihash::null(), streamed(Codec::Sha2256, b"multihash")] {
         let multiformats: Vec<u8> = mh.clone().into();
-        let sealed = mh.seal();
+        let sealed = mh.seal().unwrap();
         assert_eq!(&sealed[2..], multiformats.as_slice());
     }
 }
@@ -60,7 +60,7 @@ fn the_envelope_body_is_the_multiformats_bytes() {
     // The generated body of the envelope carries the same two values: the
     // `uint` codec and the `data` digest of the multiformats form
     let mh = streamed(Codec::Sha2256, b"multihash");
-    let body = MultihashVersioned::decode(Bytes::copy_from_slice(&mh.seal())).unwrap();
+    let body = MultihashVersioned::decode(Bytes::copy_from_slice(&mh.seal().unwrap())).unwrap();
     assert_eq!(body.codec, u64::from(Codec::Sha2256));
     assert_eq!(body.hash.as_ref(), mh.as_ref());
 }
@@ -69,22 +69,24 @@ fn the_envelope_body_is_the_multiformats_bytes() {
 fn each_form_keeps_its_own_framing() {
     // The multiformats bytes without the schema version header are not a
     // sealed message, and the sealed bytes with the header are not a
-    // multiformats byte string of one multihash: the version header decodes
-    // as a codec varint and a digest length claim
+    // multiformats byte string of one multihash: each form rejects the
+    // other
     let mh = streamed(Codec::Sha2256, b"multihash");
     let multiformats: Vec<u8> = mh.clone().into();
-    let sealed = mh.seal();
+    let sealed = mh.seal().unwrap();
 
     // The sealed form rejects the multiformats bytes: their first two bytes
     // name the version 0x2012, which the schema does not carry
     assert!(Multihash::open(&multiformats).is_err());
 
-    // The multiformats form of the sealed bytes reads a different multihash:
-    // the schema version bytes are the varint of the code 1 and a digest
-    // length claim of zero, so the decode consumes only the header two
-    // bytes and leaves the body
-    let (wrong, rest) = Multihash::try_decode_from(&sealed).unwrap();
-    assert_eq!(u64::from(wrong.codec()), 1);
-    assert_eq!(wrong.as_ref(), b"");
-    assert_eq!(rest.len(), sealed.len() - 2);
+    // The multiformats form rejects the sealed bytes: the schema version
+    // bytes are the varint of the code 1, and the code 1 codec hashes
+    // nothing, so the multihash decode contract rejects the frame instead
+    // of handing out a stub multihash of an empty digest
+    let error = Multihash::try_decode_from(&sealed).unwrap_err();
+    assert!(
+        matches!(error, Error::UnsupportedHash { .. }),
+        "the sealed bytes must not decode as a multiformats multihash, \
+         got {error:?}"
+    );
 }

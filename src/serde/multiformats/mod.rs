@@ -55,14 +55,18 @@
 //! ```
 
 use multi_codec::Codec;
-use multi_trait::{EncodeInto, TryDecodeFrom};
+use multi_trait::TryDecodeFrom;
 use multi_util::Varbytes;
 
+use crate::mh::validate_decode;
 use crate::{Error, Multihash};
 
 /// The multiformats bytes of `value`: the varint of the codec, then the
 /// varint digest length, then the digest bytes, exactly as the binary serde
 /// form writes them
+///
+/// The varint of the codec and the length-prefixed digest cannot fail to
+/// encode, so the form is infallible.
 #[cfg(feature = "serde")]
 pub(crate) fn to_wire(value: &Multihash) -> Vec<u8> {
     Vec::from(value)
@@ -93,49 +97,35 @@ pub(crate) fn from_wire(bytes: &[u8]) -> Result<Multihash, multi_util::Error> {
             remaining: rest.len(),
         });
     }
-    Ok(Multihash {
-        codec,
-        hash: hash.to_inner(),
-    })
-}
-
-/// Serialize the multiformats bytes of a multihash
-impl From<Multihash> for Vec<u8> {
-    fn from(mh: Multihash) -> Self {
-        Self::from(&mh)
-    }
-}
-
-/// Encode a borrowed multihash without cloning it
-impl From<&Multihash> for Vec<u8> {
-    fn from(mh: &Multihash) -> Self {
-        // Pre-calculate total size: codec varint + length varint + hash bytes
-        let codec_bytes: Self = mh.codec.into();
-        let len_bytes = mh.hash.len().encode_into();
-        let total = codec_bytes.len() + len_bytes.len() + mh.hash.len();
-
-        let mut v = Self::with_capacity(total);
-        v.extend_from_slice(&codec_bytes);
-        v.extend_from_slice(&len_bytes);
-        v.extend_from_slice(&mh.hash);
-        v
-    }
+    let hash = hash.to_inner();
+    // the decode contract: the digest carries the codec's output policy
+    // length. The serde byte form reports the text of the typed
+    // `InvalidDigestLength` rejection through the custom multi-util error.
+    validate_decode(codec, &hash).map_err(|error| multi_util::Error::Custom(error.to_string()))?;
+    Ok(Multihash { codec, hash })
 }
 
 /// Try to deserialize a multihash from the multiformats bytes at the start
 /// of `bytes`
 ///
-/// This impl does not reject bytes behind one multihash: it decodes the
-/// first value and drops the rest. One serialized value of the serde form is
-/// exactly one multihash, so the binary serde form rejects trailing bytes
-/// through its own `from_wire` decode instead. Callers parsing a
-/// multihash-tagged stream that may contain trailing data keep this `TryFrom`
-/// form, which decodes the first value and ignores the rest.
+/// This impl rejects bytes behind one multihash with
+/// [`multi_util::Error::TrailingData`], through the
+/// [`Error::Multiutil`](crate::Error::Multiutil) arm: one slice carries one
+/// multihash, so the caller sees dropped bytes instead of a silent loss.
+/// Callers parsing a multihash-tagged stream that may contain trailing
+/// data keep the [`TryDecodeFrom`] form, which returns the position after
+/// the value.
 impl<'a> TryFrom<&'a [u8]> for Multihash {
     type Error = Error;
 
     fn try_from(s: &'a [u8]) -> Result<Self, Self::Error> {
-        let (mh, _) = Self::try_decode_from(s)?;
+        let (mh, rest) = Self::try_decode_from(s)?;
+        if !rest.is_empty() {
+            return Err(Error::Multiutil(multi_util::Error::TrailingData {
+                consumed: s.len() - rest.len(),
+                remaining: rest.len(),
+            }));
+        }
         Ok(mh)
     }
 }
@@ -152,6 +142,9 @@ impl<'a> TryDecodeFrom<'a> for Multihash {
         let (hash, ptr) = Varbytes::try_decode_from(ptr)?;
         // pull the inner Vec<u8> out of Varbytes
         let hash = hash.to_inner();
+        // the decode contract: the digest carries the codec's output policy
+        // length
+        validate_decode(codec, &hash)?;
         Ok((Self { codec, hash }, ptr))
     }
 }
