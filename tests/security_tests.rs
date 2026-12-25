@@ -246,6 +246,19 @@ fn test_decode_rejects_identity_over_cap() {
     );
 }
 
+/// a digest set with `with_hash` does not override data streamed with
+/// `update`: the builder rejects the conflict (MH-07)
+#[test]
+fn test_with_hash_conflicts_with_stream() {
+    let mut builder = Builder::new(Codec::Sha2512).unwrap();
+    builder.update(b"streamed");
+    let error = match builder.with_hash([0u8; 64]).try_build() {
+        Err(error) => error,
+        Ok(value) => panic!("with_hash must not override streamed data: {value:?}"),
+    };
+    assert_eq!(error.kind(), "ConflictingHash");
+}
+
 /// the binary serde sequence sink rejects a claimed sequence above its
 /// bound before it collects anything (MH-06)
 #[cfg(feature = "serde")]

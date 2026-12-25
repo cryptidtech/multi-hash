@@ -287,8 +287,9 @@
 //!   digests are 384 or 512 bits, and rejects every other codec with
 //!   `Error::UnsupportedHash`. A `Blake3` or `Shake256` digest must be 48
 //!   or 64 octets: `try_build` rejects other lengths with
-//!   `Error::PqcDigestLength`. Decoding stays permissive: a multihash of
-//!   any codec, and the null multihash, still decode. The feature enables
+//!   `Error::PqcDigestLength`. Decoding stays permissive over the profile:
+//!   a multihash of any codec at its output policy length, and the null
+//!   multihash, still decode. The feature enables
 //!   no hash family by itself.
 //!
 //! To select hash families and one wire form, disable the defaults and list

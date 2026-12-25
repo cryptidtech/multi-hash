@@ -472,19 +472,25 @@ fn test_with_hash_rejects_out_of_policy_lengths() {
     }
 }
 
-/// a valid explicit digest takes precedence over streamed data and an
-/// output length setting
+/// an explicit digest builds without streamed data even when an output
+/// length is set, and a build that streams too rejects the conflict
 #[test]
-fn test_with_hash_precedes_streamed_data_and_output_len() {
+fn test_with_hash_excludes_streamed_data() {
     for &codec in &[Codec::Blake3, Codec::Shake128, Codec::Shake256] {
         let hash = vec![0x5au8; 32];
 
         let mut builder = Builder::new(codec).unwrap();
-        builder.update(b"streamed data that must be ignored");
+        builder.update(b"streamed data");
         builder.output_len(64);
-        let mh = builder.with_hash(hash.clone()).try_build().unwrap();
+        let result = builder.with_hash(hash.clone()).try_build();
+        assert!(
+            matches!(result, Err(Error::ConflictingHash { .. })),
+            "{codec:?} must reject the two hash sources"
+        );
 
-        assert_eq!(mh.codec(), codec);
+        let mut only_hash = Builder::new(codec).unwrap();
+        only_hash.output_len(64);
+        let mh = only_hash.with_hash(hash.clone()).try_build().unwrap();
         assert_eq!(mh.as_ref(), hash.as_slice(), "{codec:?}");
     }
 }

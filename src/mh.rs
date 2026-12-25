@@ -192,9 +192,9 @@ pub const SAFE_FIPS_CODECS: [Codec; 8] = [
 /// classical and 256-bit digests of [`HASH_CODECS`], rejects with
 /// `Error::UnsupportedHash`, and [`Builder::try_build`] rejects a `Blake3`
 /// or `Shake256` digest length other than 48 or 64 octets with
-/// `Error::PqcDigestLength`. Decoding stays permissive: a multihash of any
-/// codec, and the null multihash, still decode and re-encode without
-/// `pqc` checks.
+/// `Error::PqcDigestLength`. Decoding stays permissive over the profile: a
+/// multihash of any codec at its output policy length, and the null
+/// multihash, still decode and re-encode without `pqc` checks.
 ///
 /// # Examples
 ///
@@ -980,7 +980,8 @@ impl fmt::Debug for Multihash {
 /// require their exact policy length. The XOF codecs `Blake3`, `Shake128`,
 /// and `Shake256` require an output length set through
 /// [`output_len`](Self::output_len) and accept `1..=MAX_HASH_LENGTH` bytes.
-/// A digest set with `with_hash` takes precedence over streamed data.
+/// The builder carries one hash source: a builder that holds streamed data
+/// and a `with_hash` digest rejects with `Error::ConflictingHash`.
 ///
 /// # Examples
 ///
@@ -1148,9 +1149,12 @@ impl Builder {
     ///
     /// The digest must match the output policy of the codec: the exact
     /// output size for fixed-output codecs, or `1..=MAX_HASH_LENGTH` bytes
-    /// for the XOF codecs. [`try_build`](Self::try_build) validates it. A
-    /// digest set with `with_hash` takes precedence over data streamed with
-    /// `update`, and over an `output_len` setting.
+    /// for the XOF codecs. [`try_build`](Self::try_build) validates it.
+    /// A digest set with `with_hash` excludes data streamed with `update`:
+    /// the build rejects with
+    /// [`Error::ConflictingHash`](crate::Error::ConflictingHash) when the
+    /// builder carries streamed data too. An `output_len` setting does not
+    /// apply, because the digest validates against its own length.
     #[must_use]
     pub fn with_hash(mut self, hash: impl Into<Vec<u8>>) -> Self {
         self.hash = Some(hash.into());
@@ -1191,15 +1195,18 @@ impl Builder {
 
     /// build the multihash
     ///
-    /// A digest set with [`with_hash`](Self::with_hash) takes precedence over
-    /// data streamed with [`update`](Self::update). The digest runs through
+    /// The streaming hasher and the digest of
+    /// [`with_hash`](Self::with_hash) are exclusive: a builder that carries
+    /// both rejects with [`Error::ConflictingHash`]. The digest runs through
     /// the codec's output policy: fixed-output codecs require their exact
     /// policy length, and the XOF codecs accept `1..=MAX_HASH_LENGTH` bytes.
     ///
     /// # Errors
     ///
-    /// Returns `Error::MissingHash` if no hash was set and no data was
-    /// streamed. Returns `Error::InvalidDigestLength` if a fixed-output
+    /// Returns `Error::ConflictingHash` when the builder carries streamed
+    /// data and an explicit digest. Returns `Error::MissingHash` if no hash
+    /// was set and no data was streamed. Returns
+    /// `Error::InvalidDigestLength` if a fixed-output
     /// digest length does not match the codec's policy. For the XOF codecs,
     /// returns `Error::OutputLenRequired` when no output length was set for
     /// streamed data, and `Error::OutputLenInvalid` for an output length
@@ -1220,8 +1227,10 @@ impl Builder {
 
 /// finish hash state into a validated multihash
 ///
-/// An explicit digest takes precedence over the streaming hasher. A missing
-/// digest fails with `Error::MissingHash`, or with `Error::UnsupportedHash`
+/// The streaming hasher and the explicit digest of `with_hash` are
+/// exclusive: a builder that carries both rejects with
+/// [`Error::ConflictingHash`]. A missing digest fails with
+/// `Error::MissingHash`, or with `Error::UnsupportedHash`
 /// when the codec's hash family feature is disabled. The digest then runs
 /// through the codec's output policy.
 fn build_multihash(
@@ -1230,6 +1239,11 @@ fn build_multihash(
     hash: Option<Vec<u8>>,
     output_len: Option<usize>,
 ) -> Result<Multihash, Error> {
+    // the builder carries one hash source, so streamed data and an
+    // explicit digest cannot both be present (MH-07)
+    if hash.is_some() && hasher.is_some() {
+        return Err(Error::conflicting_hash(codec));
+    }
     let hash = match hash {
         Some(hash) => hash,
         None => match hasher {
@@ -1694,27 +1708,44 @@ mod tests {
         assert_eq!(mh.as_ref(), [5u8; 16].as_slice());
     }
 
-    /// a digest set with `with_hash` takes precedence over streamed data
+    /// an explicit digest builds without streamed data and carries its
+    /// bytes
     #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
-    fn test_with_hash_precedence() {
-        let mut builder = Builder::new(Codec::Sha2256).unwrap();
-        builder.update(b"streamed data");
+    fn test_with_hash_without_stream_builds() {
         let explicit = vec![9u8; 32];
-        let mh = builder.with_hash(explicit.clone()).try_build().unwrap();
+        let mh = Builder::new(Codec::Sha2256)
+            .unwrap()
+            .with_hash(explicit.clone())
+            .try_build()
+            .unwrap();
         assert_eq!(mh.as_ref(), explicit.as_slice());
     }
 
-    /// a wrong-length explicit digest fails even with valid streamed data
+    /// the explicit digest validates its policy length on its own, and a
+    /// build that carries streamed data rejects the conflict before the
+    /// digest length runs
     #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "sha2")]
     #[test]
-    fn test_with_hash_precedence_validates_length() {
+    fn test_with_hash_exclusive_sources() {
+        let result = Builder::new(Codec::Sha2256)
+            .unwrap()
+            .with_hash(vec![0u8; 31])
+            .try_build();
+        assert!(
+            matches!(result, Err(Error::InvalidDigestLength { .. })),
+            "a 31-octet sha2-256 digest of its own must reject its length"
+        );
+
         let mut builder = Builder::new(Codec::Sha2256).unwrap();
         builder.update(b"streamed data");
         let result = builder.with_hash(vec![0u8; 31]).try_build();
-        assert!(matches!(result, Err(Error::InvalidDigestLength { .. })));
+        assert!(
+            matches!(result, Err(Error::ConflictingHash { .. })),
+            "the conflict rejects before the digest length runs"
+        );
     }
 
     /// every codec streams to its output policy length, and an explicit
@@ -2045,18 +2076,26 @@ mod tests {
     }
 
     /// an explicit XOF digest inside the `1..=MAX_HASH_LENGTH` policy
-    /// builds, and the digest takes precedence over an `output_len`
-    /// setting
+    /// builds without streamed data even when an `output_len` is set, and
+    /// a build that streams too rejects the conflict
     #[cfg(not(feature = "pqc"))]
     #[cfg(feature = "shake")]
     #[test]
     fn test_xof_with_hash_policy() {
         let hash = vec![3u8; 8];
         let mut builder = Builder::new(Codec::Shake256).unwrap();
-        builder.update(b"streamed but ignored");
+        builder.update(b"streamed");
         builder.output_len(64);
-        let mh = builder.with_hash(hash.clone()).try_build().unwrap();
+        let result = builder.with_hash(hash.clone()).try_build();
+        assert!(
+            matches!(result, Err(Error::ConflictingHash { .. })),
+            "the conflict rejects before the digest length runs"
+        );
+
+        let mut builder = Builder::new(Codec::Shake256).unwrap();
+        builder.output_len(64);
+        let mh = builder.with_hash(hash).try_build().unwrap();
         assert_eq!(mh.codec(), Codec::Shake256);
-        assert_eq!(mh.as_ref(), hash.as_slice());
+        assert_eq!(mh.as_ref(), vec![3u8; 8].as_slice());
     }
 }

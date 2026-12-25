@@ -5,8 +5,9 @@
 //! `PQC_HASH_CODECS` and rejects every other supported codec with
 //! `UnsupportedHash`, `try_build` rejects a `Blake3` or `Shake256` digest
 //! length other than 48 or 64 octets with `PqcDigestLength`, and decoding
-//! stays permissive: a multihash of any codec, and the null multihash,
-//! still decode and re-encode. This target carries its needed features
+//! stays permissive over the profile: a multihash of any codec at its
+//! output policy length, and the null multihash, still decode and
+//! re-encode. This target carries its needed features
 //! through `required-features`, and the inner attributes mirror them.
 #![cfg(all(
     feature = "pqc",
@@ -40,14 +41,14 @@ const fn allowed_fixed_len(codec: Codec) -> Option<usize> {
 
 /// the plausible digest length of one sub-384 codec for a decode test
 ///
-/// The values are the codecs' output policy lengths; a decode accepts them
-/// from the input without any policy check.
+/// The values are the codecs' output policy lengths: the decode contract
+/// carries the policy length, and the profile carries none.
 const fn decode_len(codec: Codec) -> usize {
     match codec {
-        Codec::Md5 | Codec::Blake2B224 => 16,
-        Codec::Sha1 | Codec::Sha2224 | Codec::Sha3224 => 28,
-        Codec::Blake2B384 | Codec::Sha2384 | Codec::Sha3384 => 48,
-        Codec::Blake2B512 | Codec::Sha2512 | Codec::Sha3512 => 64,
+        Codec::Md5 => 16,
+        Codec::Sha1 => 20,
+        Codec::Sha2512224 => 28,
+        Codec::Blake2B256 | Codec::Sha2256 | Codec::Sha3256 | Codec::Shake128 => 32,
         _ => 32,
     }
 }
@@ -112,7 +113,8 @@ fn test_each_allowed_codec_builds_streamed() {
 }
 
 /// every codec of `PQC_HASH_CODECS` builds from a digest set with
-/// `with_hash`, and the digest takes precedence over streamed data
+/// `with_hash`, and a build that carries streamed data too rejects the
+/// conflict
 #[test]
 fn test_each_allowed_codec_builds_with_hash() {
     for &codec in &PQC_HASH_CODECS {
@@ -120,9 +122,18 @@ fn test_each_allowed_codec_builds_with_hash() {
         let hash = vec![0x5Au8; digest_len];
 
         let mut builder = Builder::new(codec).unwrap();
-        builder.update(b"streamed data that must be ignored");
-        let mh = builder.with_hash(hash.clone()).try_build().unwrap();
+        builder.update(b"streamed data");
+        let result = builder.with_hash(hash.clone()).try_build();
+        assert!(
+            matches!(result, Err(Error::ConflictingHash { .. })),
+            "codec {codec:?} must reject the two hash sources"
+        );
 
+        let mh = Builder::new(codec)
+            .unwrap()
+            .with_hash(hash.clone())
+            .try_build()
+            .unwrap();
         assert_eq!(mh.codec(), codec, "codec of the explicit {codec:?}");
         assert_eq!(mh.as_ref(), hash.as_slice(), "digest of {codec:?}");
     }
@@ -319,23 +330,34 @@ fn test_null_stays_null() {
     assert!(decoded.is_null());
 }
 
-/// a truncated digest of a 256-bit codec still decodes: the decode carries
-/// no digest-policy or profile check
+/// a truncated digest of a 256-bit codec rejects at decode: the decode
+/// carries the digest policy length check and no profile check
 #[test]
-fn test_truncated_sha2_256_multihash_decodes() {
+fn test_truncated_sha2_256_multihash_rejects() {
     // sha2-256 (codec 0x12) with a declared digest length of 16 bytes
     let mut bytes = vec![0x12u8, 0x10];
     bytes.extend_from_slice(&[0u8; 16]);
 
-    let mh = Multihash::try_from(bytes.as_ref()).unwrap();
-    assert_eq!(mh.codec(), Codec::Sha2256);
-    assert_eq!(mh.as_ref().len(), 16);
+    let error = Multihash::try_from(bytes.as_ref()).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::InvalidDigestLength {
+                algorithm: Codec::Sha2256,
+                expected: 32,
+                actual: 16
+            }
+        ),
+        "the truncated digest must reject its policy length, got {error:?}"
+    );
 
-    // `f` is the multibase prefix for base 16 lower
+    // `f` is the multibase prefix for base 16 lower; the string decode
+    // carries the same policy check
     let s = format!("f{}", hex::encode(&bytes));
-    let decoded = EncodedMultihash::try_from(s.as_str()).unwrap();
-    assert_eq!(decoded.encoding(), multi_base::Base::Base16Lower);
-    assert_eq!(decoded.to_inner(), mh);
+    assert!(
+        EncodedMultihash::try_from(s.as_str()).is_err(),
+        "the truncated multibase string must reject"
+    );
 }
 
 /// the builder and the multihash stay `Send` and `Sync` under the profile,

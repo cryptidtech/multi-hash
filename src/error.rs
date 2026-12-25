@@ -277,6 +277,21 @@ pub enum Error {
         /// Error message
         message: String,
     },
+
+    /// Conflicting hash sources in the builder
+    ///
+    /// This error occurs when a [`Builder`](crate::Builder) carries both a
+    /// digest set through `with_hash` and data streamed through `update`:
+    /// the builder consumes exactly one hash source, so the build rejects
+    /// rather than silently preferring one of them.
+    #[error(
+        "Conflicting hash sources for {codec:?}: the builder carries \
+         streamed data and an explicit digest"
+    )]
+    ConflictingHash {
+        /// The hash algorithm the builder builds with
+        codec: multi_codec::Codec,
+    },
 }
 
 impl Error {
@@ -394,6 +409,23 @@ impl Error {
         }
     }
 
+    /// Create a `ConflictingHash` error
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use multi_hash::Error;
+    /// use multi_codec::Codec;
+    ///
+    /// let err = Error::conflicting_hash(Codec::Sha2256);
+    /// assert!(matches!(err, Error::ConflictingHash { .. }));
+    /// assert_eq!(err.kind(), "ConflictingHash");
+    /// ```
+    #[must_use]
+    pub const fn conflicting_hash(codec: multi_codec::Codec) -> Self {
+        Self::ConflictingHash { codec }
+    }
+
     /// Get the error kind as a string
     ///
     /// Returns a short identifier for the error type, useful for
@@ -423,6 +455,7 @@ impl Error {
             Self::OutputLenInvalid { .. } => "OutputLenInvalid",
             Self::PqcDigestLength { .. } => "PqcDigestLength",
             Self::HashComputeFailed { .. } => "HashComputeFailed",
+            Self::ConflictingHash { .. } => "ConflictingHash",
         }
     }
 
@@ -471,6 +504,10 @@ impl Error {
             Self::HashComputeFailed { algorithm, message } => {
                 format!("Hash computation failed for {algorithm:?}: {message}")
             }
+            Self::ConflictingHash { codec } => format!(
+                "Conflicting hash sources for {codec:?}: streamed data and \
+                 an explicit digest are both set"
+            ),
         }
     }
 }
@@ -516,6 +553,15 @@ mod tests {
         let err = Error::hash_compute_failed(Codec::Sha2256, "test failure");
         assert_eq!(err.kind(), "HashComputeFailed");
         assert!(err.to_string().contains("test failure"));
+    }
+
+    #[cfg(feature = "sha2")]
+    #[test]
+    fn test_conflicting_hash_error() {
+        let err = Error::conflicting_hash(Codec::Sha2256);
+        assert_eq!(err.kind(), "ConflictingHash");
+        assert!(err.to_string().contains("streamed data"));
+        assert!(err.context().contains("explicit digest"));
     }
 
     #[cfg(feature = "shake")]
