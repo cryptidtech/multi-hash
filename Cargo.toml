@@ -142,6 +142,7 @@ path = "tests/edge_case_tests.rs"
 [[test]]
 name = "fips_tests"
 path = "tests/fips_tests.rs"
+required-features = ["fips", "blake2", "blake3", "md5", "ripemd", "sha1", "sha2", "sha3", "shake"]
 
 [[test]]
 name = "integration_tests"
