@@ -63,9 +63,15 @@ use crate::{Error, Multihash};
 /// The multiformats bytes of `value`: the varint of the codec, then the
 /// varint digest length, then the digest bytes, exactly as the binary serde
 /// form writes them
+///
+/// # Errors
+///
+/// The varint of the codec and the length-prefixed digest cannot fail to
+/// encode, so the form returns the bytes: the error arm mirrors the wire
+/// form contract of the sealed form's `to_wire`.
 #[cfg(feature = "serde")]
-pub(crate) fn to_wire(value: &Multihash) -> Vec<u8> {
-    Vec::from(value)
+pub(crate) fn to_wire(value: &Multihash) -> Result<Vec<u8>, multi_util::Error> {
+    Ok(Vec::from(value))
 }
 
 /// The multihash of one multiformats byte string, exactly as the binary
@@ -97,29 +103,6 @@ pub(crate) fn from_wire(bytes: &[u8]) -> Result<Multihash, multi_util::Error> {
         codec,
         hash: hash.to_inner(),
     })
-}
-
-/// Serialize the multiformats bytes of a multihash
-impl From<Multihash> for Vec<u8> {
-    fn from(mh: Multihash) -> Self {
-        Self::from(&mh)
-    }
-}
-
-/// Encode a borrowed multihash without cloning it
-impl From<&Multihash> for Vec<u8> {
-    fn from(mh: &Multihash) -> Self {
-        // Pre-calculate total size: codec varint + length varint + hash bytes
-        let codec_bytes: Self = mh.codec.into();
-        let len_bytes = mh.hash.len().encode_into();
-        let total = codec_bytes.len() + len_bytes.len() + mh.hash.len();
-
-        let mut v = Self::with_capacity(total);
-        v.extend_from_slice(&codec_bytes);
-        v.extend_from_slice(&len_bytes);
-        v.extend_from_slice(&mh.hash);
-        v
-    }
 }
 
 /// Try to deserialize a multihash from the multiformats bytes at the start

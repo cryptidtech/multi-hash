@@ -22,7 +22,7 @@ use digest::Digest;
 use digest::{ExtendableOutput, Update};
 use multi_base::Base;
 use multi_codec::Codec;
-use multi_trait::Null;
+use multi_trait::{EncodeInto, Null};
 use multi_util::{BaseEncoded, CodecInfo, DetectedEncoder, EncodingInfo};
 use subtle::ConstantTimeEq;
 #[cfg(feature = "blake2")]
@@ -801,6 +801,37 @@ impl CodecInfo for Multihash {
     }
 }
 
+/// Serialize the multiformats bytes of a multihash: the varint of the
+/// codec, then the varint digest length, then the digest bytes
+///
+/// The multiformats encoding is the byte form the multibase encoding of
+/// [`EncodedMultihash`] builds on, in every wire form build.
+impl From<Multihash> for Vec<u8> {
+    fn from(mh: Multihash) -> Self {
+        Self::from(&mh)
+    }
+}
+
+/// Encode a borrowed multihash into the multiformats bytes without cloning
+/// it
+///
+/// The varint of the codec and the varint length come from the `EncodeInto`
+/// impls of [`multi_trait`].
+impl From<&Multihash> for Vec<u8> {
+    fn from(mh: &Multihash) -> Self {
+        // Pre-calculate total size: codec varint + length varint + hash bytes
+        let codec_bytes = u64::from(mh.codec).encode_into();
+        let len_bytes = mh.hash.len().encode_into();
+        let total = codec_bytes.len() + len_bytes.len() + mh.hash.len();
+
+        let mut v = Self::with_capacity(total);
+        v.extend_from_slice(&codec_bytes);
+        v.extend_from_slice(&len_bytes);
+        v.extend_from_slice(&mh.hash);
+        v
+    }
+}
+
 impl EncodingInfo for Multihash {
     fn preferred_encoding() -> Base {
         Base::Base16Lower
@@ -1076,10 +1107,13 @@ impl Builder {
             base_encoding,
         } = self;
         let mh = build_multihash(codec, hasher, hash, output_len)?;
-        Ok(BaseEncoded::new(
+        let encoded = BaseEncoded::new(
             base_encoding.unwrap_or_else(Multihash::preferred_encoding),
             mh,
-        ))
+        )
+        .map_err(multi_util::Error::from)
+        .map_err(Error::from)?;
+        Ok(encoded)
     }
 
     /// build the multihash

@@ -40,8 +40,8 @@
 //!
 //! // A sealed message is the schema version as a little-endian `u16`, then
 //! // the BARE body
-//! assert_eq!(mh.seal()[..2], [0x01, 0x00]);
-//! assert_eq!(Multihash::open(&mh.seal()).unwrap(), mh);
+//! assert_eq!(mh.seal().unwrap()[..2], [0x01, 0x00]);
+//! assert_eq!(Multihash::open(&mh.seal().unwrap()).unwrap(), mh);
 //!
 //! // The envelope gives the same bytes
 //! let body = multihash_v1::Multihash {
@@ -50,7 +50,7 @@
 //! };
 //! assert_eq!(
 //!     MultihashVersioned::seal_to_vec(&body, SCHEMA_VERSION).unwrap(),
-//!     mh.seal()
+//!     mh.seal().unwrap()
 //! );
 //! # }
 //! ```
@@ -102,9 +102,22 @@ pub const SCHEMA_VERSION: u16 = MultihashVersioned::LATEST;
 
 /// The sealed bytes of `value`: the schema version, then the BARE body, as
 /// the binary serde form writes them
+///
+/// # Errors
+///
+/// Follows [`VbareValue::seal`]. The BARE body of a multihash cannot fail
+/// to encode, so the seal cannot fail.
 #[cfg(feature = "serde")]
-pub(crate) fn to_wire(value: &Multihash) -> Vec<u8> {
-    VbareValue::seal(value)
+pub(crate) fn to_wire(value: &Multihash) -> Result<Vec<u8>, WireError> {
+    VbareValue::seal(value).map_err(|error| match error {
+        ::multi_util::serde::vbare::WireError::Decode(error) => WireError::Decode(error),
+        ::multi_util::serde::vbare::WireError::Encode(error) => WireError::Encode(error),
+        // the seal errors wrap the same `vbare` runtime, so the wildcard
+        // exists for the non-exhaustive enum only
+        _ => WireError::Encode(::vbare::EncodeError::Conversion(anyhow::anyhow!(
+            "the multihash seal failed: {error}"
+        ))),
+    })
 }
 
 /// The multihash of one sealed message, exactly as the binary serde form
@@ -151,6 +164,11 @@ impl VbareValue for Multihash {
     /// [`SCHEMA_VERSION`], so `MultihashVersioned::seal_to_vec` at that
     /// version gives the same bytes.
     ///
+    /// # Errors
+    ///
+    /// Follows [`VbareValue::seal`]. The BARE body of a multihash cannot
+    /// fail to encode, so the seal cannot fail.
+    ///
     /// ```
     /// # #[cfg(feature = "sha2")] {
     /// use multi_codec::Codec;
@@ -161,10 +179,10 @@ impl VbareValue for Multihash {
     /// let mh = builder.try_build().unwrap();
     /// // A sha2-512 digest has 64 bytes, whose length varint is one byte,
     /// // so the sealed message is the header and 66 body bytes
-    /// assert_eq!(mh.seal().len(), 2 + 1 + 1 + 64);
+    /// assert_eq!(mh.seal().unwrap().len(), 2 + 1 + 1 + 64);
     /// # }
     /// ```
-    fn seal(&self) -> Vec<u8> {
+    fn seal(&self) -> Result<Vec<u8>, ::multi_util::serde::vbare::WireError> {
         let body = multihash_v1::Multihash {
             codec: u64::from(self.codec),
             hash: Bytes::copy_from_slice(self.as_ref()),
@@ -172,9 +190,10 @@ impl VbareValue for Multihash {
         let mut sealed = Vec::with_capacity(MultihashVersioned::sealed_len(&body));
         sealed.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
         // The BARE body of a multihash cannot fail to encode, so the seal at
-        // the newest schema version cannot fail with it.
+        // the newest schema version cannot fail with it: no range
+        // conversion stands between the body and the sealed bytes.
         body.encode(&mut sealed);
-        sealed
+        Ok(sealed)
     }
 
     /// Opens the sealed VBARE bytes of a multihash

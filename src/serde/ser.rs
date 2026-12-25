@@ -24,11 +24,13 @@ impl ser::Serialize for Multihash {
             ss.serialize_field("codec", &self.codec)?;
             ss.serialize_field(
                 "hash",
-                &Varbytes::encoded_new(Self::preferred_encoding(), self.hash.clone()),
+                &Varbytes::encoded_new(Self::preferred_encoding(), self.hash.clone())
+                    .expect("digest is within the default cap"),
             )?;
             ss.end()
         } else {
-            serializer.serialize_bytes(&wire::to_wire(self))
+            let bytes = wire::to_wire(self).map_err(|e| ser::Error::custom(e.to_string()))?;
+            serializer.serialize_bytes(bytes.as_slice())
         }
     }
 }

@@ -38,7 +38,7 @@ fn both_forms_round_trip_in_one_build() {
         assert_eq!(remaining, b"");
 
         // the sealed form keeps its bytes and only its bytes
-        let sealed = mh.seal();
+        let sealed = mh.seal().unwrap();
         assert_eq!(Multihash::open(&sealed).unwrap(), mh);
     }
 }
@@ -50,7 +50,7 @@ fn the_sealed_body_is_the_multiformats_bytes() {
     // the `data` of the digest
     for mh in [Multihash::null(), streamed(Codec::Sha2256, b"multihash")] {
         let multiformats: Vec<u8> = mh.clone().into();
-        let sealed = mh.seal();
+        let sealed = mh.seal().unwrap();
         assert_eq!(&sealed[2..], multiformats.as_slice());
     }
 }
@@ -60,7 +60,7 @@ fn the_envelope_body_is_the_multiformats_bytes() {
     // The generated body of the envelope carries the same two values: the
     // `uint` codec and the `data` digest of the multiformats form
     let mh = streamed(Codec::Sha2256, b"multihash");
-    let body = MultihashVersioned::decode(Bytes::copy_from_slice(&mh.seal())).unwrap();
+    let body = MultihashVersioned::decode(Bytes::copy_from_slice(&mh.seal().unwrap())).unwrap();
     assert_eq!(body.codec, u64::from(Codec::Sha2256));
     assert_eq!(body.hash.as_ref(), mh.as_ref());
 }
@@ -73,7 +73,7 @@ fn each_form_keeps_its_own_framing() {
     // as a codec varint and a digest length claim
     let mh = streamed(Codec::Sha2256, b"multihash");
     let multiformats: Vec<u8> = mh.clone().into();
-    let sealed = mh.seal();
+    let sealed = mh.seal().unwrap();
 
     // The sealed form rejects the multiformats bytes: their first two bytes
     // name the version 0x2012, which the schema does not carry
