@@ -1011,8 +1011,32 @@ impl Multihash {
             }
             None => return Err(Error::unsupported_hash(self.codec)),
         };
+        // the real hasher needs a mutable binding; the no-family fallback
+        // hasher is uninhabited and its unreachable methods take self
+        // without mutation
+        #[cfg(any(
+            feature = "blake2",
+            feature = "blake3",
+            feature = "md5",
+            feature = "ripemd",
+            feature = "sha1",
+            feature = "sha2",
+            feature = "sha3",
+            feature = "shake"
+        ))]
         let mut hasher =
             Hasher::new(self.codec).ok_or_else(|| Error::unsupported_hash(self.codec))?;
+        #[cfg(not(any(
+            feature = "blake2",
+            feature = "blake3",
+            feature = "md5",
+            feature = "ripemd",
+            feature = "sha1",
+            feature = "sha2",
+            feature = "sha3",
+            feature = "shake"
+        )))]
+        let hasher = Hasher::new(self.codec).ok_or_else(|| Error::unsupported_hash(self.codec))?;
         hasher.update(data);
         let digest = hasher.finalize(out_len);
         let recomputed = Self {
