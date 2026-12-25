@@ -156,6 +156,11 @@ name = "security_tests"
 path = "tests/security_tests.rs"
 
 [[test]]
+name = "verify_tests"
+path = "tests/verify_tests.rs"
+required-features = ["sha2"]
+
+[[test]]
 name = "pqc_tests"
 path = "tests/pqc_tests.rs"
 required-features = ["pqc", "blake2", "blake3", "sha2", "sha3", "shake"]

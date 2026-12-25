@@ -944,6 +944,146 @@ impl ConstantTimeEq for Multihash {
     }
 }
 
+impl Multihash {
+    /// verify `data` carries this multihash, through a policy of codecs
+    ///
+    /// The verify path recomputes the digest of `data` through the codec
+    /// of `self` and compares the recomputed digest against the recorded
+    /// digest in constant time. The codec's output policy drives the
+    /// recomputation: a fixed-output codec produces its exact policy
+    /// length, and the XOF codecs squeeze at the recorded digest length of
+    /// `self`. The codec of `self` must sit inside `policy`: a codec
+    /// outside the policy verifies nothing and answers `Ok(false)`.
+    ///
+    /// This is the security comparison of the crate for verifying data
+    /// against a recorded digest: whole multihashes compare with
+    /// [`ct_eq`](ConstantTimeEq::ct_eq), and the `PartialEq` compare of
+    /// two structs fits equality plumbing only.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "sha2")] {
+    /// use multi_codec::Codec;
+    /// use multi_hash::{Builder, Multihash};
+    ///
+    /// let mut builder = Builder::new(Codec::Sha2512).unwrap();
+    /// builder.update(b"multihash");
+    /// let mh = builder.try_build().unwrap();
+    ///
+    /// // A codec inside the policy recomputes and compares
+    /// assert!(mh.verify(b"multihash", &[Codec::Sha2512]).unwrap());
+    /// assert!(!mh.verify(b"other data", &[Codec::Sha2512]).unwrap());
+    ///
+    /// // A codec outside the policy verifies nothing
+    /// assert!(!mh.verify(b"multihash", &[Codec::Sha3256]).unwrap());
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::OutputLenRequired` for an XOF whose recorded digest
+    /// length is 0 bytes, `Error::OutputLenInvalid` for an XOF digest
+    /// length above [`MAX_HASH_LENGTH`], and `Error::UnsupportedHash` when
+    /// the codec carries no output policy row or its hash family feature
+    /// is disabled in the build.
+    pub fn verify(&self, data: &[u8], policy: &[Codec]) -> Result<bool, Error> {
+        // the codec must sit inside the policy for the verify path to run
+        if !policy.contains(&self.codec) {
+            return Ok(false);
+        }
+        let out_len = match output_policy(self.codec) {
+            Some(OutputPolicy::Fixed(len)) => len,
+            Some(OutputPolicy::Xof) => {
+                // the XOF squeezes at the recorded digest length
+                let recorded = self.hash.len();
+                if recorded == 0 {
+                    return Err(Error::output_len_required(self.codec));
+                }
+                if recorded > MAX_HASH_LENGTH {
+                    return Err(Error::output_len_invalid(
+                        self.codec,
+                        recorded,
+                        MAX_HASH_LENGTH,
+                    ));
+                }
+                recorded
+            }
+            None => return Err(Error::unsupported_hash(self.codec)),
+        };
+        let mut hasher =
+            Hasher::new(self.codec).ok_or_else(|| Error::unsupported_hash(self.codec))?;
+        hasher.update(data);
+        let digest = hasher.finalize(out_len);
+        let recomputed = Self {
+            codec: self.codec,
+            hash: digest,
+        };
+        // the compare runs in constant time over the codec, the digest
+        // length, and the digest bytes
+        Ok(bool::from(self.ct_eq(&recomputed)))
+    }
+
+    /// answer whether the codec of this multihash sits inside the default
+    /// policy of the build profile
+    ///
+    /// The `pqc` profile answers against [`PQC_HASH_CODECS`] and wins when
+    /// the `fips` feature is on too, the `fips` profile answers against
+    /// [`SAFE_FIPS_CODECS`], and every other build answers against
+    /// [`SAFE_HASH_CODECS`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "sha2")] {
+    /// use multi_codec::Codec;
+    /// use multi_hash::{Builder, Multihash};
+    ///
+    /// let mut builder = Builder::new(Codec::Sha2512).unwrap();
+    /// builder.update(b"multihash");
+    /// let mh = builder.try_build().unwrap();
+    ///
+    /// # #[cfg(feature = "pqc")] {
+    /// // sha2-512 produces a 512-bit digest, inside the `pqc` policy
+    /// assert!(mh.is_allowed());
+    /// # }
+    /// # #[cfg(all(feature = "fips", not(feature = "pqc")))] {
+    /// // sha2-512 sits inside the safe list of the `fips` profile
+    /// assert!(mh.is_allowed());
+    /// # }
+    /// # #[cfg(all(not(feature = "fips"), not(feature = "pqc")))] {
+    /// // sha2-512 sits outside the safe list of a build without a profile
+    /// assert!(!mh.is_allowed());
+    /// # }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn is_allowed(&self) -> bool {
+        default_policy().contains(&self.codec)
+    }
+}
+
+/// the default policy of the build profile
+///
+/// The policy [`is_allowed`](Multihash::is_allowed) answers against: the
+/// `pqc` profile allows [`PQC_HASH_CODECS`] and wins over the `fips`
+/// profile, the `fips` profile allows [`SAFE_FIPS_CODECS`], and every
+/// other build allows [`SAFE_HASH_CODECS`].
+const fn default_policy() -> &'static [Codec] {
+    #[cfg(feature = "pqc")]
+    {
+        &PQC_HASH_CODECS
+    }
+    #[cfg(all(feature = "fips", not(feature = "pqc")))]
+    {
+        &SAFE_FIPS_CODECS
+    }
+    #[cfg(not(any(feature = "pqc", feature = "fips")))]
+    {
+        &SAFE_HASH_CODECS
+    }
+}
+
 /// Multihashes can have a null value
 impl Null for Multihash {
     fn null() -> Self {

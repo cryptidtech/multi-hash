@@ -25,7 +25,7 @@ use multi_codec::Codec;
 use multi_hash::EncodedMultihash;
 use multi_hash::{Builder, Error, HASH_CODECS, Multihash, PQC_HASH_CODECS};
 use multi_trait::Null;
-use multi_util::{CodecInfo, EncodingInfo};
+use multi_util::CodecInfo;
 
 /// the digest length the fixed-output codecs of `PQC_HASH_CODECS` produce
 ///
@@ -48,7 +48,8 @@ const fn decode_len(codec: Codec) -> usize {
         Codec::Md5 => 16,
         Codec::Sha1 => 20,
         Codec::Sha2512224 => 28,
-        Codec::Blake2B256 | Codec::Sha2256 | Codec::Sha3256 | Codec::Shake128 => 32,
+        // every other codec of the decode test carries a plausible
+        // 32-octet digest
         _ => 32,
     }
 }
