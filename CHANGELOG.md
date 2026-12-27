@@ -7,6 +7,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [6.0.1] - 2026-12-27
+
+### CI
+
+- Updated the `dtolnay/rust-toolchain` action pin in `.github/workflows/rust.yml` and `.github/workflows/fuzz.yml` to `e3de266d830a87de7ef0d2a8fd0427848d6e58f1` (PR #22).
+- Bumped the `actions/checkout` action pin from `4.4.0` to `7.0.1` in the three workflows (PR #23).
+
+### Dependencies
+
+- `toml` dev-dependency bumped from `0.9` to `1.2` (PR #26).
+- Bumped the patch group across 1 directory with 28 updates (PR #29): `anstyle`, `arrayvec`, `autocfg`, `blake3`, `block-buffer`, `clap`, `clap_builder`, `constant_time_eq`, `cpufeatures`, `ctutils`, `find-msvc-tools`, `getrandom`, `hashbrown`, `hybrid-array`, `keccak`, `libc`, `memchr`, `r-efi`, `rand`, `rustix`, `sha2`, `thiserror`, `thiserror-impl`, `toml`, `toml_edit`, `toml_parser`, `zerocopy`, and `zerocopy-derive`.
+- Bumped the minor group across 1 directory with 6 updates (PR #27): `borsh`, `borsh-derive`, `cc`, `find-msvc-tools`, `indexmap`, and `unicode-segmentation`.
+
 ## [6.0.0] - 2026-12-25
 
 ### Security
@@ -106,6 +119,13 @@ crate releases as 6.0.0.
 - The crate no longer builds with `--all-features`, which now carries both wire forms. The MSRV check, lint, build, and test steps run once per valid feature set: the multiformats build (the default), the vbare build, and both forms without serde.
 - Added a macOS build job covering aarch64-apple-darwin and x86_64-apple-darwin on the self-hosted macOS runner pool.
 
+## [4.0.0] - 2026-10-29
+
+### Dependencies
+
+- `multi-codec` pin bumped from `1.6` to `2.0`.
+- `multi-util` pin bumped from `1.2` to `2.0`.
+
 ## [3.0.0] - 2026-10-13
 
 ### Added
@@ -126,6 +146,16 @@ crate releases as 6.0.0.
 ### Dependencies
 
 - `blake2`, `blake3`, `digest`, `md-5`, `ripemd`, `sha1`, `sha2`, `sha3`, `shake`, and `typenum` are now optional.
+
+## [2.0.1] - 2026-10-09
+
+### Dependencies
+
+- `blake2` pin bumped from `0.11.0-rc.6` to `0.11.0`.
+- `multi-base` pin bumped from `1.0` to `1.1`.
+- `multi-codec` pin bumped from `1.2` to `1.6`.
+- `multi-trait` pin bumped from `1.0` to `1.1`.
+- `multi-util` pin bumped from `1.1` to `1.2`.
 
 ## [2.0.0] - 2026-10-07
 
