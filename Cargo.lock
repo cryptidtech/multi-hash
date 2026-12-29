@@ -456,7 +456,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -778,9 +778,9 @@ dependencies = [
 
 [[package]]
 name = "multi-trait"
-version = "2.0.0"
+version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93a0052deb1cc49d4c2ae89056e44f32efee5de02a38d416a5a22551bcbabc27"
+checksum = "30142f6ea986329b3f9b2b4ab13f3ac3e4246724fab252030faf653536fa68fb"
 dependencies = [
  "thiserror",
  "unsigned-varint",
@@ -788,9 +788,9 @@ dependencies = [
 
 [[package]]
 name = "multi-util"
-version = "4.0.0"
+version = "4.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4fe4a45e00406b889c6f9131702f6e163385a27595d4ed5f3a2a132469e0eb9"
+checksum = "853f0423fb42a3f24099e55dd70d39950e71cc6f012f89600664b9a3eb63815f"
 dependencies = [
  "anyhow",
  "multi-base",
