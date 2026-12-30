@@ -19,7 +19,7 @@ The crate is std-only. The hash path holds each hasher as a concrete type in a p
 
 ### Memory Safety
 
-- No unsafe code. `#![deny(unsafe_code)]` is set at the crate root.
+- Unsafe code is denied and, on the default build, forbidden. The manifest sets `unsafe_code = "deny"`, and without the `vbare` feature the crate root additionally uses `#![forbid(unsafe_code)]`. The `vbare` runtime needs the `unsafe impl` of the `Wire` trait in the generated schema modules, so the `vbare` build keeps the manifest `deny` and carries one allowance scoped to that module.
 - Input validation. Every decode path — the multiformats bytes, the multibase strings, the sealed VBARE envelope, and the serde forms — checks the codec identifier and the trailing bytes before it builds the digest. A decode accepts only hashing codecs, and the identity marker, and the identity digest is capped at 64 bytes (`MAX_IDENTITY_LEN`).
 - Builder validation. The builder checks an XOF output length against `1..=MAX_HASH_LENGTH` (16 MiB) before it allocates or squeezes. A missing length for streamed data returns `Error::OutputLenRequired`. A length of 0 or above `MAX_HASH_LENGTH` returns `Error::OutputLenInvalid`.
 - Digest validation. `try_build` validates the digest against the codec output policy at build time. A fixed-output codec requires its exact policy length. The builder takes one hash source: a build that carries streamed data and an explicit `with_hash` digest rejects with `Error::ConflictingHash`.
@@ -52,6 +52,15 @@ The continuous integration runs the full suite on the three feature sets of `.gi
 ## Reporting Vulnerabilities
 
 Report security issues through the GitHub issue tracker. You can also report them privately to the maintainers.
+
+## CI Trust Model
+
+The CI runs on self-hosted runners. Those runners execute code from
+branches of this same repository, so a pushed branch builds on them
+with repository-scoped permissions. The `if:` guards exclude forked
+pull requests: a fork pull request never runs on the self-hosted pool.
+The maintainers accept the remaining same-repository trust risk
+(this records the accepted risk of audit finding XC-11).
 
 ## CI
 

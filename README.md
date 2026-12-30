@@ -47,7 +47,7 @@ The `serde` module carries the two wire forms of a multihash: `serde::multiforma
 - Serde support. JSON gives the codec name string. Binary gives the wire bytes of the build. The `serde` feature gates it.
 - Binary round-trip. With `multiformats`, `From<&Multihash>` and `From<Multihash>` for `Vec<u8>`, and `TryFrom<&[u8]>` and `TryDecodeFrom`, for the raw wire format. Encoding by reference does not clone the multihash. With `vbare`, `Multihash::seal` and `Multihash::open` carry the sealed bytes.
 - Type-safe newtypes. `HashDigest` and `AlgorithmId` wrappers.
-- Zero hand-written unsafe code. `#![deny(unsafe_code)]` is set at the crate root. The only exception is the generated code of the `vbare` schemas, which carries the one `unsafe impl` of the `vbare` runtime's `Wire` trait, behind the `vbare` feature.
+- Zero hand-written unsafe code. The manifest sets `unsafe_code = "deny"`, and without the `vbare` feature the crate root additionally uses `#![forbid(unsafe_code)]`. The only exception is the generated code of the `vbare` schemas, which carries the one `unsafe impl` of the `vbare` runtime's `Wire` trait, behind the `vbare` feature.
 - Thread-safe. All types are `Send + Sync`.
 
 ## Install
@@ -475,7 +475,7 @@ multi-hash = { version = "5.0", default-features = false }
 
 ## Security
 
-- `#![deny(unsafe_code)]` is set at the crate root. The generated code of the `vbare` schemas sets `unsafe_code` to `allow` inside one module, for its one `unsafe impl` of the `vbare` runtime's `Wire` trait. No other unsafe code exists.
+- The manifest denies unsafe code, and the default build forbids it at the crate root (`#![forbid(unsafe_code)]` without the `vbare` feature). The generated code of the `vbare` schemas sets `unsafe_code` to `allow` inside one module, for its one `unsafe impl` of the `vbare` runtime's `Wire` trait. No other unsafe code exists.
 - All errors return `Result`. No path panics on invalid input.
 - All types are `Send + Sync` with no shared mutable state.
 - Hash computation uses vetted cryptographic libraries from the RustCrypto ecosystem.

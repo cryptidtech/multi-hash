@@ -300,8 +300,13 @@
 //! ```
 
 #![warn(missing_docs)]
+// The `vbare` runtime needs the `unsafe impl` of the `Wire` trait in the
+// generated schema modules, so a full `forbid` cannot compile on that
+// feature. The default build forbids unsafe code outright; the `vbare`
+// build keeps the manifest `deny` and its one generated allowance at
+// `serde::vbare::generated`.
+#![cfg_attr(not(feature = "vbare"), forbid(unsafe_code))]
 #![deny(
-    unsafe_code,
     trivial_casts,
     trivial_numeric_casts,
     unused_import_braces,
