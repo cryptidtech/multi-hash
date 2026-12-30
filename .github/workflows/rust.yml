@@ -207,8 +207,9 @@ jobs:
         run: |
           command -v cargo-deny >/dev/null 2>&1 || cargo install cargo-deny --locked --version 0.22.3
 
+      # XC-16: the licenses gate rides this post-merge deny run.
       - name: Run cargo deny
-        run: cargo deny check advisories bans sources
+        run: cargo deny check advisories bans licenses sources
 
   # The pqc build profile over the multiformats set: Builder::new accepts
   # only the codecs of PQC_HASH_CODECS, the 384-bit and 512-bit digests,
