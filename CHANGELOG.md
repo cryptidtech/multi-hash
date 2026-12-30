@@ -7,6 +7,27 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [6.0.2] - 2026-12-30
+
+### Security
+
+- X4: the CI toolchains are pinned explicitly. The MSRV job states
+  `toolchain: 1.99.1` on the action snapshot, runs `cargo +1.99.1
+  check`, and prints `rustc +1.99.1 --version`; the fuzz job states
+  `toolchain: nightly`.
+- XC-16: the audit workflow adds the license gate, running `cargo deny
+  check advisories bans licenses sources` on the weekly cron; the
+  post-merge audit run in `rust.yml` includes the gate too.
+- XC-15: the default build forbids `unsafe` code: without the `vbare`
+  feature, the crate root uses `#![forbid(unsafe_code)]`; the `vbare`
+  build keeps the manifest deny and its one scoped generated allowance.
+- XC-17: the postcard dev-dependency sets `default-features = false`,
+  which drops heapless 0.7.17 and the unmaintained atomic-polyfill from
+  the lock.
+- XC-11: SECURITY.md documents the CI trust model: the self-hosted
+  runners execute code from branches of this repository, forked pull
+  requests do not run, and the maintainers accept this risk.
+
 ## [6.0.1] - 2026-12-27
 
 ### CI
